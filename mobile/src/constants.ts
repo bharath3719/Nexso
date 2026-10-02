@@ -65,6 +65,45 @@ export const TICKET_FILTERS = [
   { value: 'CLOSED', label: 'Closed' },
 ] as const;
 
+/**
+ * Filters on the vendor jobs screen — map to ?status= on /api/vendor-portal/tickets.
+ * OPEN is absent on purpose: a ticket is only visible to a vendor once it has
+ * been assigned to them, so the filter would always come back empty.
+ */
+export const VENDOR_JOB_FILTERS = [
+  { value: 'ALL', label: 'All' },
+  { value: 'ASSIGNED', label: 'New' },
+  { value: 'IN_PROGRESS', label: 'In Progress' },
+  { value: 'RESOLVED', label: 'Resolved' },
+  { value: 'CLOSED', label: 'Closed' },
+] as const;
+
+/**
+ * Vendor status actions. The vendor portal decides the next status server-side
+ * from the current one, so these are labels for a single "advance" call rather
+ * than a status the client picks — see routes/vendor-portal.js ALLOWED_TRANSITIONS.
+ * A status absent from this map has no vendor action.
+ */
+export const VENDOR_NEXT_ACTION: Record<string, { label: string; icon: string; confirm: string }> = {
+  ASSIGNED: {
+    label: 'Start work',
+    icon: 'play-circle-outline',
+    confirm: 'The resident is notified on WhatsApp that you have started.',
+  },
+  IN_PROGRESS: {
+    label: 'Mark resolved',
+    icon: 'checkmark-circle-outline',
+    confirm: 'The resident is notified that the job is done. Only the society can close it after that.',
+  },
+};
+
+/** Filters on the guard passes screen — map to ?scope= on /api/guard/passes. */
+export const GUARD_PASS_SCOPES = [
+  { value: 'expected', label: 'Expected' },
+  { value: 'entered', label: 'Entered' },
+  { value: 'all', label: 'All' },
+] as const;
+
 /** Filters on the secretary maintenance screen — map to ?status=. */
 export const DUE_FILTERS = [
   { value: 'ALL', label: 'All' },

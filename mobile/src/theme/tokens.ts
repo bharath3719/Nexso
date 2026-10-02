@@ -137,6 +137,19 @@ export const PRIORITY: Record<string, Tone> = {
   NORMAL: { bg: '#f1f5f9', fg: '#475569', label: 'Normal' },
 };
 
+/**
+ * Vendor verification statuses — mirrors VENDOR_STATUS_META on the web.
+ * VERIFICATION_PENDING → APPROVED | REJECTED | SUSPENDED is the whole lifecycle;
+ * INACTIVE is the `active = false` flag rather than a verification_status value.
+ */
+export const VENDOR_STATUS: Record<string, Tone> = {
+  APPROVED: { bg: '#d1fae5', fg: '#065f46', label: 'Approved' },
+  VERIFICATION_PENDING: { bg: '#fef3c7', fg: '#92400e', label: 'Pending Verification' },
+  REJECTED: { bg: '#fee2e2', fg: '#991b1b', label: 'Rejected' },
+  SUSPENDED: { bg: '#ffedd5', fg: '#9a3412', label: 'Suspended' },
+  INACTIVE: { bg: '#f1f5f9', fg: '#475569', label: 'Inactive' },
+};
+
 /** Visitor pass statuses. */
 export const PASS_STATUS: Record<string, Tone> = {
   ACTIVE: { bg: '#f0fdf4', fg: '#15803d', label: 'Active' },

@@ -22,6 +22,8 @@ import { COLORS } from '../src/theme/tokens';
 const HOME_FOR_ROLE: Record<string, string> = {
   RESIDENT: '/(resident)',
   SOCIETY_ADMIN: '/(secretary)',
+  VENDOR: '/(vendor)',
+  GUARD: '/(guard)',
 };
 
 function RootNavigator() {
@@ -51,9 +53,9 @@ function RootNavigator() {
 
     const home = HOME_FOR_ROLE[role ?? ''];
 
-    // Vendor, guard and admin accounts authenticate fine against the shared
-    // /api/auth/login, so they have to be turned away explicitly rather than
-    // dropped into an empty tab bar.
+    // NEXSO_ADMIN authenticates fine against the shared /api/auth/login but has
+    // no portal here, so it has to be turned away explicitly rather than dropped
+    // into an empty tab bar.
     if (!home) {
       if (!inAuthGroup) router.replace('/(auth)/unsupported-role');
       return;
@@ -77,6 +79,8 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(resident)" />
       <Stack.Screen name="(secretary)" />
+      <Stack.Screen name="(vendor)" />
+      <Stack.Screen name="(guard)" />
       <Stack.Screen name="change-password" options={{ headerShown: true, title: 'Change Password' }} />
     </Stack>
   );

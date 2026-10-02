@@ -1,10 +1,11 @@
 /**
  * Dead end for a valid account whose portal this app does not ship.
  *
- * Vendor, guard and Nexso-admin accounts all authenticate against the shared
- * /api/auth/login, so they will get a token and a session. Dropping them into
- * an empty tab bar would look like a broken app; this says plainly what
- * happened and gets them back out.
+ * Since the vendor and guard portals landed, NEXSO_ADMIN is the only role that
+ * reaches here — it authenticates against the shared /api/auth/login and gets a
+ * real session, but the admin console is web-only. The role map stays keyed
+ * rather than hardcoded so an unrecognised portal_role from a newer backend
+ * still lands somewhere sensible instead of an empty tab bar.
  */
 
 import React from 'react';
@@ -17,8 +18,6 @@ import { COLORS, RADIUS, SPACING } from '../../src/theme/tokens';
 import { TYPE } from '../../src/theme/type';
 
 const ROLE_LABEL: Record<string, string> = {
-  VENDOR: 'vendor',
-  GUARD: 'security guard',
   NEXSO_ADMIN: 'Nexso administrator',
 };
 
@@ -36,8 +35,8 @@ export default function UnsupportedRole() {
         <Text style={[TYPE.pageTitle, s.center]}>Not available in the app yet</Text>
 
         <Text style={[TYPE.body, s.center, { color: COLORS.textSecondary }]}>
-          Your account signed in as a {label}. The Nexso app currently supports resident and
-          secretary portals only — please use the web portal in your browser for now.
+          Your account signed in as a {label}. The Nexso app covers the resident, secretary, vendor
+          and gate portals — this one is web only, so please use the portal in your browser.
         </Text>
 
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} fullWidth />

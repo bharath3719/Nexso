@@ -2,7 +2,8 @@
  * api.ts — Nexso mobile API client.
  *
  * Port of frontend/src/services/api.js, narrowed to the endpoints the mobile
- * app actually calls (auth + resident + secretary) and adapted for React Native:
+ * app actually calls (auth + resident + secretary + vendor + guard) and adapted
+ * for React Native:
  *
  *   web                                  mobile
  *   ───────────────────────────────────  ─────────────────────────────────────
@@ -72,6 +73,15 @@ const ERROR_COPY: Record<string, string> = {
   current_password_wrong: 'Your current password is not right.',
   password_too_short: 'Choose a password of at least 8 characters.',
   both_passwords_required: 'Fill in both password fields.',
+  account_inactive: 'This account has been deactivated. Ask your secretary to re-enable it.',
+  pass_code_required: 'Enter the pass code shown by the visitor.',
+  pass_not_found: 'No pass with that code in this society. Check the code and try again.',
+  pass_not_usable: 'That pass cannot be used — it may already be used, expired or revoked.',
+  guard_required: 'This screen is for guard accounts only.',
+  vendor_required: 'This screen is for vendor accounts only.',
+  vendor_id_missing: 'Your login is not linked to a vendor record. Contact Nexso support.',
+  vendor_not_found: 'We could not find your vendor record. Contact Nexso support.',
+  ticket_not_found: 'That job is no longer assigned to you. Pull down to refresh.',
   network_error: 'No connection. Check your internet and try again.',
   timeout: 'The server took too long to respond. Try again.',
   internal_error: 'Something went wrong on our side. Try again shortly.',
@@ -268,6 +278,49 @@ export const api = {
     /** Resident login step 2 — exchanges the OTP for a JWT. */
     otpVerify: (phone: string, otp: string) =>
       post('/api/auth/otp/verify', { phone, otp }, { auth: false }),
+  },
+
+  // ── Vendor portal ───────────────────────────────────────────────────────────
+  // Vendors sign in through the shared /api/auth/login above; the token carries
+  // vendorId, and every path below is scoped to it server-side.
+  vendorPortal: {
+    profile: (signal?: AbortSignal) => get('/api/vendor-portal/profile', { signal }),
+    stats: (signal?: AbortSignal) => get('/api/vendor-portal/stats', { signal }),
+
+    /** params e.g. { status: 'ASSIGNED', limit: '100' } — status 'ALL' means no filter. */
+    tickets: (params: Record<string, string> = {}, signal?: AbortSignal) =>
+      get(`/api/vendor-portal/tickets${qs(params)}`, { signal }),
+
+    /**
+     * Advances a ticket one step. The next status is decided by the server from
+     * the current one (ASSIGNED → IN_PROGRESS → RESOLVED), so there is no body —
+     * sending a target status would just be ignored.
+     */
+    updateStatus: (id: number) => patch(`/api/vendor-portal/tickets/${id}/status`, {}),
+
+    notifications: (signal?: AbortSignal) => get('/api/vendor-portal/notifications', { signal }),
+  },
+
+  // ── Guard portal ────────────────────────────────────────────────────────────
+  // Guards are NOT in auth_accounts — they live in their own guard_accounts
+  // table, one row per society, and log in at a separate endpoint. Everything
+  // else takes the ordinary Bearer token, since the JWT it issues carries
+  // role: 'GUARD' and the middleware in routes/guard.js accepts it.
+  guard: {
+    login: (username: string, password: string) =>
+      post('/api/guard/login', { username, password }, { auth: false }),
+
+    summary: (signal?: AbortSignal) => get('/api/guard/summary', { signal }),
+
+    /** params e.g. { scope: 'expected' | 'entered' | 'all', limit: '50' }. */
+    passes: (params: Record<string, string> = {}, signal?: AbortSignal) =>
+      get(`/api/guard/passes${qs(params)}`, { signal }),
+
+    /** Pass codes are alphanumeric, but they arrive from a text field — encode. */
+    verify: (passCode: string, signal?: AbortSignal) =>
+      get(`/api/guard/verify/${encodeURIComponent(passCode)}`, { signal }),
+
+    usePass: (id: number) => post(`/api/guard/passes/${id}/use`, {}),
   },
 
   // ── Resident portal ─────────────────────────────────────────────────────────

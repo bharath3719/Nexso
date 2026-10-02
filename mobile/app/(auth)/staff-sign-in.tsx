@@ -1,9 +1,13 @@
 /**
- * Secretary sign-in — username and password against /api/auth/login.
+ * Staff sign-in — username and password against /api/auth/login.
  *
- * Vendor, guard and admin accounts authenticate successfully here too; the root
- * layout turns them away at /(auth)/unsupported-role rather than this screen
- * pre-judging the role, because the role is only known after the token is issued.
+ * Serves secretaries and vendors alike: both are auth_accounts rows and the
+ * endpoint is the same, so the screen cannot know which portal it is signing
+ * into until the token comes back carrying portalRole. The root layout routes on
+ * that, and turns away the roles with no portal here (NEXSO_ADMIN).
+ *
+ * Guards are the exception — they are not in auth_accounts at all and sign in at
+ * /(auth)/guard-sign-in instead.
  */
 
 import React, { useState } from 'react';
@@ -59,9 +63,10 @@ export default function StaffSignIn() {
         </Pressable>
 
         <View style={s.header}>
-          <Text style={TYPE.pageTitle}>Secretary sign-in</Text>
+          <Text style={TYPE.pageTitle}>Staff sign-in</Text>
           <Text style={TYPE.pageSubtitle}>
-            Use the username and password issued when your society was set up.
+            For society secretaries and vendors. Use the username and password issued when your
+            account was set up.
           </Text>
         </View>
 
@@ -120,6 +125,14 @@ export default function StaffSignIn() {
             Forgot your password? Ask your Nexso administrator to reset it — they can issue a new
             temporary password from the admin portal.
           </Text>
+          <Pressable
+            onPress={() => router.replace('/(auth)/guard-sign-in')}
+            accessibilityRole="link"
+            style={({ pressed }) => [s.altLink, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
+            <Text style={s.altLinkText}>Signing in at the gate instead?</Text>
+          </Pressable>
         </View>
       </ScreenScroll>
     </SafeAreaView>
@@ -133,5 +146,7 @@ const s = StyleSheet.create({
   header: { gap: SPACING.xs },
   form: { gap: SPACING.lg },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs, alignSelf: 'flex-start' },
-  footer: { marginTop: 'auto', paddingTop: SPACING.xl },
+  footer: { marginTop: 'auto', paddingTop: SPACING.xl, gap: SPACING.md },
+  altLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.xs, minHeight: 44 },
+  altLinkText: { ...TYPE.button, fontSize: 14, color: COLORS.primary },
 });

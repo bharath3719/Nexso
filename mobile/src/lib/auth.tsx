@@ -26,6 +26,8 @@ type AuthValue = {
   restoring: boolean;
   role: PortalRole | null;
   signInWithPassword: (username: string, password: string) => Promise<Session>;
+  /** Guard sign-in — a different endpoint and a different account table. */
+  signInAsGuard: (username: string, password: string) => Promise<Session>;
   requestOtp: (phone: string) => Promise<{ devOtp?: string }>;
   verifyOtp: (phone: string, otp: string) => Promise<Session>;
   signOut: () => Promise<void>;
@@ -79,6 +81,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [adopt],
   );
 
+  // /api/guard/login returns { token, societyId, societyName, username } and no
+  // portalRole — guard_accounts has no portal_role column, the role lives only
+  // in the JWT it signs. Stamping it here is what lets the root layout route a
+  // guard the same way it routes everyone else.
+  const signInAsGuard = useCallback(
+    async (username: string, password: string) =>
+      adopt({ ...(await api.guard.login(username.trim(), password)), portalRole: 'GUARD' }),
+    [adopt],
+  );
+
   const requestOtp = useCallback(async (phone: string) => {
     // With no WHATSAPP_TOKEN configured the backend returns the OTP in the
     // response body so the app is testable against a local server. It is absent
@@ -110,12 +122,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       restoring,
       role: session?.portalRole ?? null,
       signInWithPassword,
+      signInAsGuard,
       requestOtp,
       verifyOtp,
       signOut,
       patchSession,
     }),
-    [session, restoring, signInWithPassword, requestOtp, verifyOtp, signOut, patchSession],
+    [session, restoring, signInWithPassword, signInAsGuard, requestOtp, verifyOtp, signOut, patchSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

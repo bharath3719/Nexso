@@ -105,18 +105,39 @@ export default function SignIn() {
 
         <View style={s.footer}>
           <View style={s.divider} />
-          <Link href="/(auth)/staff-sign-in" asChild>
-            <Pressable
-              accessibilityRole="link"
-              style={({ pressed }) => [s.staffLink, pressed && { opacity: 0.6 }]}
-            >
-              <Ionicons name="briefcase-outline" size={17} color={COLORS.primary} />
-              <Text style={s.staffLinkText}>I am a society secretary</Text>
-            </Pressable>
-          </Link>
+          <StaffLink
+            href="/(auth)/staff-sign-in"
+            icon="briefcase-outline"
+            label="I am a secretary or vendor"
+          />
+          <StaffLink
+            href="/(auth)/guard-sign-in"
+            icon="shield-checkmark-outline"
+            label="I am at the gate"
+          />
         </View>
       </ScreenScroll>
     </SafeAreaView>
+  );
+}
+
+/** One of the non-resident ways in, listed under the divider. */
+function StaffLink({
+  href,
+  icon,
+  label,
+}: {
+  href: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+}) {
+  return (
+    <Link href={href as never} asChild>
+      <Pressable accessibilityRole="link" style={({ pressed }) => [s.staffLink, pressed && { opacity: 0.6 }]}>
+        <Ionicons name={icon} size={17} color={COLORS.primary} />
+        <Text style={s.staffLinkText}>{label}</Text>
+      </Pressable>
+    </Link>
   );
 }
 
