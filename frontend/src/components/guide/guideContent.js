@@ -564,7 +564,7 @@ const SECRETARY_GUIDE = {
           rows: [
             ["Announcements", "In the resident portal's notice board", "Water shut-off, lift servicing, AGM notices. Can be pinned and given a priority."],
             ["Events", "The resident portal's calendar", "Diwali celebration, general body meeting, deep-clean day"],
-            ["Polls", "The resident portal, with live results for you", "Deciding things without a physical meeting"],
+            ["Polls", "The resident portal. You see live results; residents see the final result once it closes", "Deciding things without a physical meeting"],
             ["Broadcast", "WhatsApp, to everyone or to one tower", "Something that genuinely needs to interrupt people"],
             ["Emergency Alert", "WhatsApp, to everyone, marked urgent", "Fire, flood, gas leak, security incident"],
           ],

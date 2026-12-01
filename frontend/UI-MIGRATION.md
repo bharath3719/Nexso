@@ -172,7 +172,7 @@ between a fixed header and footer.
 - [x] Billing: KPI tiles, Pending / History tabs, dues table / list by width, Pay now + Bill / Receipt PDF, toast via `MaintenanceShared`
 - [x] Complaints: Open / Resolved sections, raise dialog (category select, Urgent switch), tracking sheet that opens instantly from the list row and loads the activity log behind it
 - [x] Events: RSVP as a three-way toggle with live counts; past events show totals and the resident's answer
-- [x] Polls: vote is pick-then-submit (radio list + Submit vote) instead of a single click, because a vote can't be changed from the UI afterwards
+- [x] Polls: vote is pick-then-submit (radio list + Submit vote) instead of a single click, because a vote can't be changed from the UI afterwards. Closed polls show the final tally from `GET /api/resident/polls/:id/results` (403 while a poll is open). The page used to ask the secretary-only route, which always 403'd, so residents never saw results
 - [x] Profile: section cards, `SimpleSelect` for contact / flat type / vehicle type, vehicle rows
 - [x] Visitor passes: Active / Past sections, create dialog with two `DateTimePicker`s, share dialog, revoke via `useConfirm`
 - [x] Delete `ResidentLayout.css` (no `res-*` / `ann-*` class left)

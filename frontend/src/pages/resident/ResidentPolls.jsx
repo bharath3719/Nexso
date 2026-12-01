@@ -125,8 +125,7 @@ function ResultsBars({ poll }) {
 
   React.useEffect(() => {
     let live = true;
-    if (!api.secretary?.polls?.results) return undefined;
-    api.secretary.polls.results(poll.id)
+    api.resident.polls.results(poll.id)
       .then((d) => live && setData(d))
       .catch(() => live && setData(null));
     return () => { live = false; };
