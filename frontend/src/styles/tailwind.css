@@ -33,6 +33,15 @@
 @source "../components/layout/SecretaryLayout.jsx";
 @source "../pages/secretary/SecretaryDashboard.jsx";
 @source "../pages/secretary/SecretaryTickets.jsx";
+@source "../pages/secretary/SecretaryEvents.jsx";
+@source "../pages/secretary/SecretaryPolls.jsx";
+@source "../pages/secretary/SecretaryAnnouncements.jsx";
+@source "../pages/secretary/SecretaryResidents.jsx";
+@source "../pages/secretary/SecretaryBroadcast.jsx";
+@source "../pages/secretary/SecretaryProfile.jsx";
+@source "../pages/secretary/SecretaryMaintenance.jsx";
+@source "../pages/secretary/SecretaryExpenses.jsx";
+@source "../components/maintenance";
 
 @custom-variant dark (&:is(.dark *));
 

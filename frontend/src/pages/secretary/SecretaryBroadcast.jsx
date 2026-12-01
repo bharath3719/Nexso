@@ -1,142 +1,221 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Text, Spinner, PrimaryButton, DefaultButton } from "@fluentui/react";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { ErrorBanner, getErrMsg } from "../../components/shared/ErrorBanner.jsx";
-import { api } from "../../services/api.js";
-import { formatDateTime } from "../../utils/formatDate.js";
-import "../../styles/SecretaryLayout.css";
+/**
+ * SecretaryBroadcast.jsx
+ * ───────────────────────
+ * Two ways to message residents on WhatsApp:
+ *  - Emergency alert: every resident, plus a pinned urgent notice in the portal.
+ *  - Broadcast: all residents, overdue payers, or one tower.
+ * Below them, the history of what was sent.
+ */
 
-// ── Emergency templates ───────────────────────────────────────────────────────
+import * as React from "react";
+import {
+  ArrowUpDown, CircleCheck, Droplets, Flame, LoaderCircle, Megaphone, Send, ShieldAlert, Siren, Users, Zap,
+} from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { useConfirm } from "@/components/blocks/ConfirmDialog";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { FormError } from "@/components/blocks/Field";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { SimpleSelect } from "@/components/blocks/SimpleSelect";
+import { getErrMsg } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+import { formatDateTime } from "@/utils/formatDate";
+
+// ── Emergency templates ─────────────────────────────────────────────────────
 
 const EMERGENCY_TEMPLATES = [
   {
-    key: "water_cut", icon: "💧", label: "Water Cut", title: "Water Cut Notice",
+    key: "water_cut", icon: Droplets, label: "Water cut", title: "Water Cut Notice",
     message: "Notice: Water supply will be interrupted today for maintenance work. Please store water in advance. Supply will be restored as soon as possible.\n\n— Society Secretary",
   },
   {
-    key: "power_outage", icon: "⚡", label: "Power Outage", title: "Power Outage Notice",
+    key: "power_outage", icon: Zap, label: "Power outage", title: "Power Outage Notice",
     message: "Notice: Power supply will be interrupted today for maintenance. Generator backup will cover common areas and lifts.\n\n— Society Secretary",
   },
   {
-    key: "fire_drill", icon: "🔥", label: "Fire Drill", title: "Fire Drill Today",
+    key: "fire_drill", icon: Flame, label: "Fire drill", title: "Fire Drill Today",
     message: "Reminder: A fire drill is scheduled for today. Please cooperate with all evacuation procedures and follow security staff instructions.\n\n— Society Secretary",
   },
   {
-    key: "security", icon: "🚨", label: "Security Alert", title: "Security Alert",
+    key: "security", icon: ShieldAlert, label: "Security alert", title: "Security Alert",
     message: "ALERT: Please be vigilant. Lock all doors and windows and report any suspicious activity to the security desk immediately.\n\n— Society Secretary",
   },
   {
-    key: "lift", icon: "🛗", label: "Lift Down", title: "Lift Under Maintenance",
+    key: "lift", icon: ArrowUpDown, label: "Lift down", title: "Lift Under Maintenance",
     message: "Notice: The lift is currently under maintenance and is not in service. We apologise for the inconvenience.\n\n— Society Secretary",
   },
   {
-    key: "custom", icon: "📢", label: "Custom", title: "Emergency Notice", message: "",
+    key: "custom", icon: Megaphone, label: "Write my own", title: "Emergency Notice", message: "",
   },
 ];
 
 const TARGET_OPTIONS = [
-  { key: "ALL",     label: "All Residents",  rowLabel: "All residents" },
-  { key: "OVERDUE", label: "Overdue Payers", rowLabel: "Overdue payers" },
-  { key: "TOWER",   label: "By Tower",       rowLabel: "By tower" },
+  { key: "ALL",     label: "All residents" },
+  { key: "OVERDUE", label: "Overdue payers" },
+  { key: "TOWER",   label: "One tower" },
 ];
+const TARGET_ROW_LABELS = { ALL: "All residents", OVERDUE: "Overdue payers", TOWER: "By tower" };
 
-const TARGET_ROW_LABELS = Object.fromEntries(TARGET_OPTIONS.map((o) => [o.key, o.rowLabel]));
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// ── Broadcast history card ────────────────────────────────────────────────────
+// ── Pieces ──────────────────────────────────────────────────────────────────
 
-function HistoryRow({ b }) {
-  const targetLabel = TARGET_ROW_LABELS[b.target_type] || b.target_type;
-
+function SuccessNote({ children }) {
   return (
-    <div className="sec-bc-row">
-      <div className={`sec-bc-row-icon${b.is_emergency ? " sec-bc-row-icon--emergency" : ""}`}>
-        {b.is_emergency ? "🚨" : "📢"}
-      </div>
-      <div className="sec-bc-row-main">
-        <div className="sec-bc-row-meta">
-          {b.is_emergency && <span className="sec-bc-tag-emergency">EMERGENCY</span>}
-          <span className="sec-bc-row-target">{targetLabel}</span>
-          <span className="sec-bc-row-date">·</span>
-          <span className="sec-bc-row-date">{formatDateTime(b.created_at)}</span>
-        </div>
-        <p className="sec-bc-row-msg">{b.message}</p>
-      </div>
-      <div className="sec-bc-row-stats">
-        <div className="sec-bc-row-count">{b.sent_count}</div>
-        <div className="sec-bc-row-sub">sent / {b.recipient_count}</div>
-      </div>
+    <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+      <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+      <p>{children}</p>
     </div>
   );
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
+/** A row of mutually exclusive pill buttons (a radio group that looks like chips). */
+function ChoiceChips({ label, options, value, onChange, tone = "navy", disabled }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map((o) => {
+        const active = value === o.key;
+        const Icon = o.icon;
+        return (
+          <button
+            key={o.key}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            onClick={() => onChange(o.key)}
+            className={cn(
+              "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors outline-none",
+              "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
+              !active && "bg-card text-foreground/80 hover:bg-muted",
+              active && tone === "navy" && "border-brand-navy bg-brand-navy text-white",
+              active && tone === "rose" && "border-rose-600 bg-rose-600 text-white",
+            )}
+          >
+            {Icon && <Icon className={cn("size-4", active ? "text-current" : "text-muted-foreground")} aria-hidden="true" />}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function HistoryRow({ b }) {
+  return (
+    <li className="flex gap-3 px-5 py-4 sm:px-6">
+      <span
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center rounded-full",
+          b.is_emergency ? "bg-rose-50 text-rose-600" : "bg-brand-navy/8 text-brand-navy",
+        )}
+        aria-hidden="true"
+      >
+        {b.is_emergency ? <Siren className="size-4" /> : <Megaphone className="size-4" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {b.is_emergency && (
+            <span className="rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 ring-1 ring-rose-600/20 ring-inset">
+              Emergency
+            </span>
+          )}
+          <span className="font-medium text-foreground/80">{TARGET_ROW_LABELS[b.target_type] || b.target_type}</span>
+          <span aria-hidden="true">·</span>
+          <span>{formatDateTime(b.created_at)}</span>
+        </div>
+        <p className="mt-1 line-clamp-3 text-sm whitespace-pre-line text-foreground/80">{b.message}</p>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-lg leading-none font-semibold text-foreground tabular-nums">{b.sent_count}</p>
+        <p className="mt-1 text-xs text-muted-foreground tabular-nums">of {b.recipient_count} sent</p>
+      </div>
+    </li>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function SecretaryBroadcast() {
-  // Emergency state
-  const [emergencyTemplate, setEmergencyTemplate] = useState(null);
-  const [emergencyMsg, setEmergencyMsg] = useState("");
-  const [emergencySending, setEmergencySending] = useState(false);
-  const [emergencyResult, setEmergencyResult] = useState(null);
-  const [emergencyError, setEmergencyError] = useState("");
+  // Emergency
+  const [emergencyTemplate, setEmergencyTemplate] = React.useState(null);
+  const [emergencyMsg,      setEmergencyMsg]      = React.useState("");
+  const [emergencySending,  setEmergencySending]  = React.useState(false);
+  const [emergencyResult,   setEmergencyResult]   = React.useState(null);
+  const [emergencyError,    setEmergencyError]    = React.useState("");
 
-  // Broadcast state
-  const [broadcastTarget, setBroadcastTarget] = useState("ALL");
-  const [towers, setTowers] = useState([]);
-  const [selectedTower, setSelectedTower] = useState("");
-  const [broadcastMsg, setBroadcastMsg] = useState("");
-  const [previewCount, setPreviewCount] = useState(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [broadcastSending, setBroadcastSending] = useState(false);
-  const [broadcastResult, setBroadcastResult] = useState(null);
-  const [broadcastError, setBroadcastError] = useState("");
+  // Broadcast
+  const [broadcastTarget,  setBroadcastTarget]  = React.useState("ALL");
+  const [towers,           setTowers]           = React.useState([]);
+  const [selectedTower,    setSelectedTower]    = React.useState("");
+  const [broadcastMsg,     setBroadcastMsg]     = React.useState("");
+  const [previewCount,     setPreviewCount]     = React.useState(null);
+  const [previewLoading,   setPreviewLoading]   = React.useState(false);
+  const [broadcastSending, setBroadcastSending] = React.useState(false);
+  const [broadcastResult,  setBroadcastResult]  = React.useState(null);
+  const [broadcastError,   setBroadcastError]   = React.useState("");
 
   // History
-  const [history, setHistory] = useState([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
+  const [history,        setHistory]        = React.useState([]);
+  const [historyLoading, setHistoryLoading] = React.useState(true);
 
-  const previewTimer = useRef(null);
+  const [confirm, confirmDialog] = useConfirm();
+  const emergencyMsgRef = React.useRef(null);
 
-  // Load towers + history on mount
-  useEffect(() => {
-    api.secretary.towers()
-      .then((d) => setTowers(d.towers || []))
-      .catch(() => {});
-
-    loadHistory();
-  }, []);
-
-  function loadHistory() {
+  const loadHistory = React.useCallback(() => {
     setHistoryLoading(true);
     api.secretary.broadcasts()
       .then((d) => setHistory(d.broadcasts || []))
       .catch(() => {})
       .finally(() => setHistoryLoading(false));
-  }
+  }, []);
 
-  // Debounced preview fetch whenever target or tower changes
-  useEffect(() => {
-    if (previewTimer.current) clearTimeout(previewTimer.current);
+  React.useEffect(() => {
+    api.secretary.towers()
+      .then((d) => setTowers(d.towers || []))
+      .catch(() => {});
+    loadHistory();
+  }, [loadHistory]);
+
+  // Debounced recipient count whenever the target or tower changes.
+  React.useEffect(() => {
     if (broadcastTarget === "TOWER" && !selectedTower) {
       setPreviewCount(null);
-      return;
+      setPreviewLoading(false);
+      return undefined;
     }
     setPreviewCount(null);
     setPreviewLoading(true);
-    previewTimer.current = setTimeout(() => {
+    let live = true;
+    const timer = setTimeout(() => {
       api.secretary.broadcastPreview(broadcastTarget, selectedTower || undefined)
-        .then((d) => setPreviewCount(d.count))
-        .catch(() => setPreviewCount(null))
-        .finally(() => setPreviewLoading(false));
+        .then((d) => live && setPreviewCount(d.count))
+        .catch(() => live && setPreviewCount(null))
+        .finally(() => live && setPreviewLoading(false));
     }, 400);
-    return () => clearTimeout(previewTimer.current);
+    return () => { live = false; clearTimeout(timer); };
   }, [broadcastTarget, selectedTower]);
 
-  // ── Emergency handlers ──────────────────────────────────────────────────────
+  // ── Emergency ─────────────────────────────────────────────────────────────
 
-  function handlePickTemplate(tpl) {
-    setEmergencyTemplate(tpl.key);
+  function handlePickTemplate(key) {
+    const tpl = EMERGENCY_TEMPLATES.find((t) => t.key === key);
+    setEmergencyTemplate(key);
     setEmergencyMsg(tpl.message);
     setEmergencyResult(null);
+    setEmergencyError("");
+    requestAnimationFrame(() => emergencyMsgRef.current?.focus());
+  }
+
+  function cancelEmergency() {
+    setEmergencyTemplate(null);
+    setEmergencyMsg("");
     setEmergencyError("");
   }
 
@@ -144,7 +223,13 @@ export function SecretaryBroadcast() {
     if (!emergencyMsg.trim()) { setEmergencyError("Message cannot be empty."); return; }
     const tpl = EMERGENCY_TEMPLATES.find((t) => t.key === emergencyTemplate);
     const title = tpl?.title || "Emergency Notice";
-    if (!window.confirm("Send emergency alert to all residents?\n\nThis will send a WhatsApp message AND pin an urgent notice in the resident portal.")) return;
+    const ok = await confirm({
+      title: "Send an emergency alert to every resident?",
+      description: "This sends a WhatsApp message to all residents and pins an urgent notice in the resident portal. It can't be recalled.",
+      confirmText: "Send alert",
+      destructive: true,
+    });
+    if (!ok) return;
 
     setEmergencySending(true);
     setEmergencyError("");
@@ -162,13 +247,18 @@ export function SecretaryBroadcast() {
     }
   }
 
-  // ── Broadcast handlers ──────────────────────────────────────────────────────
+  // ── Broadcast ─────────────────────────────────────────────────────────────
 
   async function handleBroadcastSend() {
     if (!broadcastMsg.trim()) { setBroadcastError("Message cannot be empty."); return; }
     if (broadcastTarget === "TOWER" && !selectedTower) { setBroadcastError("Please select a tower."); return; }
-    const recipientLabel = previewCount !== null ? `${previewCount} residents` : "residents";
-    if (!window.confirm(`Send this message to ${recipientLabel}?`)) return;
+    const recipients = previewCount !== null ? plural(previewCount, "resident") : "the selected residents";
+    const ok = await confirm({
+      title: `Send this message to ${recipients}?`,
+      description: "It goes out on WhatsApp straight away.",
+      confirmText: "Send",
+    });
+    if (!ok) return;
 
     setBroadcastSending(true);
     setBroadcastError("");
@@ -189,178 +279,175 @@ export function SecretaryBroadcast() {
     }
   }
 
+  const towerOptions = towers.map((t) => ({ value: String(t.id), label: t.name }));
+  const canSend = !broadcastSending && broadcastMsg.trim() && !(broadcastTarget === "TOWER" && !selectedTower);
+
   return (
-    <div className="sec-page sec-page--narrow">
-      <PageHeader title="Broadcast & Alerts" subtitle="Send WhatsApp messages to residents" />
+    <div className="nx-ui @container/page mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <PageHeader title="Broadcast & alerts" description="Send WhatsApp messages to your residents." />
 
-      {/* ── Emergency Alert ─────────────────────────────────────────────────── */}
-      <div className="sec-bc-emergency">
-        <div className="sec-bc-head sec-bc-head--emergency">
-          <span className="sec-bc-head-icon">🚨</span>
-          <div>
-            <div className="sec-bc-head-title sec-bc-head-title--inverse">Emergency Alert</div>
-            <div className="sec-bc-head-sub sec-bc-head-sub--inverse">
-              Sends WhatsApp to all residents immediately + pins an urgent notice in the portal
-            </div>
+      {/* ── Emergency alert ───────────────────────────────────────────────── */}
+      <Card className="gap-0 overflow-hidden border-rose-200 py-0">
+        <CardHeader className="flex flex-row items-start gap-3 border-b border-rose-100 bg-rose-50/70 px-5 py-4 sm:px-6">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white" aria-hidden="true">
+            <Siren className="size-4" />
+          </span>
+          <div className="grid gap-1">
+            <CardTitle className="text-base text-rose-900">Emergency alert</CardTitle>
+            <CardDescription className="text-rose-800/80">
+              Goes to every resident on WhatsApp straight away, and pins an urgent notice in their portal.
+            </CardDescription>
           </div>
-        </div>
+        </CardHeader>
+        <CardContent className="grid gap-4 px-5 py-5 sm:px-6">
+          {emergencyResult && (
+            <SuccessNote>
+              Alert sent to {emergencyResult.sent} of {emergencyResult.total} residents. A pinned announcement was created.
+            </SuccessNote>
+          )}
 
-        <div className="sec-bc-body">
-          {/* Template picker */}
-          <div>
-            <div className="sec-bc-label">Select template</div>
-            <div className="sec-bc-pills">
-              {EMERGENCY_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.key}
-                  className={`sec-bc-pill${emergencyTemplate === tpl.key ? " sec-bc-pill--active-danger" : ""}`}
-                  onClick={() => handlePickTemplate(tpl)}
-                >
-                  {tpl.icon} {tpl.label}
-                </button>
-              ))}
-            </div>
+          <div className="grid gap-2">
+            <p className="text-sm font-medium text-foreground/90">Start from a template</p>
+            <ChoiceChips
+              label="Emergency template"
+              options={EMERGENCY_TEMPLATES}
+              value={emergencyTemplate}
+              onChange={handlePickTemplate}
+              tone="rose"
+              disabled={emergencySending}
+            />
           </div>
 
-          {/* Message editor — only shows after template pick */}
           {emergencyTemplate !== null && (
             <>
-              <div>
-                <label className="sec-bc-field-label">Message (edit before sending)</label>
-                <textarea
-                  className="sec-bc-textarea sec-bc-textarea--danger"
+              <div className="grid gap-2">
+                <Label htmlFor="emergency-msg">Message</Label>
+                <Textarea
+                  id="emergency-msg"
+                  ref={emergencyMsgRef}
                   value={emergencyMsg}
                   onChange={(e) => setEmergencyMsg(e.target.value)}
                   rows={5}
+                  className="min-h-28 focus-visible:border-rose-400 focus-visible:ring-rose-500/20"
+                  placeholder="Describe what's happening and what residents should do."
                   disabled={emergencySending}
                 />
+                <p className="text-xs text-muted-foreground">Edit the template as needed before sending.</p>
               </div>
 
-              <ErrorBanner message={emergencyError} />
+              <FormError message={emergencyError} />
 
-              {emergencyResult && (
-                <div className="sec-bc-result">
-                  ✓ Alert sent to {emergencyResult.sent} of {emergencyResult.total} residents. Pinned announcement created.
-                </div>
-              )}
-
-              <div className="sec-bc-actions">
-                <button
-                  className="sec-bc-send-emergency"
-                  onClick={handleEmergencySend}
-                  disabled={emergencySending || !emergencyMsg.trim()}
-                >
-                  {emergencySending ? "Sending…" : "🚨 Send Emergency Alert"}
-                </button>
-                <DefaultButton
-                  text="Cancel"
-                  onClick={() => { setEmergencyTemplate(null); setEmergencyMsg(""); setEmergencyError(""); }}
-                  disabled={emergencySending}
-                />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="destructive" onClick={handleEmergencySend} disabled={emergencySending || !emergencyMsg.trim()}>
+                  {emergencySending ? <LoaderCircle className="animate-spin" /> : <Siren aria-hidden="true" />}
+                  {emergencySending ? "Sending…" : "Send emergency alert"}
+                </Button>
+                <Button variant="outline" onClick={cancelEmergency} disabled={emergencySending}>Cancel</Button>
               </div>
             </>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      {/* ── Broadcast Message ───────────────────────────────────────────────── */}
-      <div className="sec-card">
-        <div className="sec-bc-head sec-bc-head--plain">
-          <span className="sec-bc-head-icon">📢</span>
-          <div>
-            <div className="sec-bc-head-title">Broadcast Message</div>
-            <div className="sec-bc-head-sub">Send a WhatsApp message to a group of residents</div>
+      {/* ── Broadcast ─────────────────────────────────────────────────────── */}
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="flex flex-row items-start gap-3 border-b px-5 py-4 sm:px-6">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-navy text-brand-yellow" aria-hidden="true">
+            <Megaphone className="size-4" />
+          </span>
+          <div className="grid gap-1">
+            <CardTitle className="text-base">Broadcast message</CardTitle>
+            <CardDescription>Send a WhatsApp message to a group of residents.</CardDescription>
           </div>
-        </div>
-
-        <div className="sec-bc-body">
-          {/* Target selector */}
-          <div>
-            <div className="sec-bc-label">Send to</div>
-            <div className="sec-bc-pills">
-              {TARGET_OPTIONS.map((opt) => (
-                <button
-                  key={opt.key}
-                  className={`sec-bc-pill${broadcastTarget === opt.key ? " sec-bc-pill--active-primary" : ""}`}
-                  onClick={() => { setBroadcastTarget(opt.key); setBroadcastResult(null); setBroadcastError(""); }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
+        </CardHeader>
+        <CardContent className="grid gap-5 px-5 py-5 sm:px-6">
+          <div className="grid gap-2">
+            <p className="text-sm font-medium text-foreground/90">Send to</p>
+            <ChoiceChips
+              label="Recipients"
+              options={TARGET_OPTIONS}
+              value={broadcastTarget}
+              onChange={(k) => { setBroadcastTarget(k); setBroadcastResult(null); setBroadcastError(""); }}
+              disabled={broadcastSending}
+            />
             {broadcastTarget === "TOWER" && (
-              <div className="sec-bc-select-wrap">
-                <select className="sec-bc-select" value={selectedTower} onChange={(e) => setSelectedTower(e.target.value)}>
-                  <option value="">Select a tower…</option>
-                  {towers.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
-                </select>
-              </div>
+              <SimpleSelect
+                value={selectedTower}
+                onValueChange={setSelectedTower}
+                options={towerOptions}
+                placeholder="Select a tower…"
+                aria-label="Tower"
+                className="mt-1 sm:max-w-xs"
+                disabled={broadcastSending}
+              />
             )}
-
-            {/* Preview count */}
-            <div className="sec-bc-preview">
-              {previewLoading ? (
-                <span className="sec-bc-preview-loading">Counting recipients…</span>
-              ) : previewCount !== null ? (
-                <span className="sec-bc-preview-count">
-                  {previewCount} resident{previewCount !== 1 ? "s" : ""} will receive this message
-                </span>
-              ) : null}
-            </div>
+            <p className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
+              <Users className="size-4" aria-hidden="true" />
+              {previewLoading
+                ? "Counting recipients…"
+                : previewCount !== null
+                  ? <span><strong className="font-semibold text-foreground tabular-nums">{previewCount}</strong> {previewCount === 1 ? "resident" : "residents"} will receive this message</span>
+                  : broadcastTarget === "TOWER" ? "Pick a tower to see how many residents it reaches." : "Couldn't count recipients."}
+            </p>
           </div>
 
-          {/* Message */}
-          <div>
-            <label className="sec-bc-field-label">Message</label>
-            <textarea
-              className="sec-bc-textarea"
+          <div className="grid gap-2">
+            <div className="flex items-baseline justify-between">
+              <Label htmlFor="broadcast-msg">Message</Label>
+              <span className="text-xs text-muted-foreground tabular-nums">{broadcastMsg.length} characters</span>
+            </div>
+            <Textarea
+              id="broadcast-msg"
               value={broadcastMsg}
               onChange={(e) => setBroadcastMsg(e.target.value)}
               rows={5}
+              className="min-h-28"
               placeholder="Type your message here…"
               disabled={broadcastSending}
             />
-            <div className="sec-bc-charcount">{broadcastMsg.length} chars</div>
           </div>
 
-          <ErrorBanner message={broadcastError} />
-
+          <FormError message={broadcastError} />
           {broadcastResult && (
-            <div className="sec-bc-result">
-              ✓ Message sent to {broadcastResult.sent} of {broadcastResult.total} residents.
-            </div>
+            <SuccessNote>Message sent to {broadcastResult.sent} of {broadcastResult.total} residents.</SuccessNote>
           )}
 
           <div>
-            <PrimaryButton
-              text={broadcastSending ? "Sending…" : `Send to ${previewCount !== null ? previewCount : "…"} Residents`}
-              iconProps={{ iconName: "Send" }}
-              disabled={broadcastSending || !broadcastMsg.trim() || (broadcastTarget === "TOWER" && !selectedTower)}
-              onClick={handleBroadcastSend}
-            />
+            <Button onClick={handleBroadcastSend} disabled={!canSend}>
+              {broadcastSending ? <LoaderCircle className="animate-spin" /> : <Send aria-hidden="true" />}
+              {broadcastSending
+                ? "Sending…"
+                : previewCount !== null ? `Send to ${plural(previewCount, "resident")}` : "Send"}
+            </Button>
           </div>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      {/* ── Broadcast History ───────────────────────────────────────────────── */}
-      <div className="sec-card">
-        <div className="sec-card-header">
-          <Text styles={{ root: { fontWeight: 600, fontSize: 14, color: "#1e293b" } }}>Broadcast History</Text>
-        </div>
-
-        {historyLoading ? (
-          <div className="sec-spinner-center"><Spinner label="Loading history…" /></div>
+      {/* ── History ───────────────────────────────────────────────────────── */}
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="border-b px-5 py-4 sm:px-6">
+          <CardTitle className="text-base">History</CardTitle>
+          <CardDescription>The last 20 broadcasts and alerts.</CardDescription>
+        </CardHeader>
+        {historyLoading && history.length === 0 ? (
+          <div className="divide-y">
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="flex gap-3 px-6 py-4">
+                <Skeleton className="size-9 rounded-full" />
+                <div className="flex-1 space-y-2"><Skeleton className="h-3 w-40" /><Skeleton className="h-4 w-full" /></div>
+              </div>
+            ))}
+          </div>
         ) : history.length === 0 ? (
-          <div className="sec-empty">No broadcasts sent yet.</div>
+          <EmptyState icon={Send} title="Nothing sent yet" className="py-10">
+            Your broadcasts and alerts will be listed here.
+          </EmptyState>
         ) : (
-          <div>
-            {history.map((b) => <HistoryRow key={b.id} b={b} />)}
-          </div>
+          <ul className="divide-y">{history.map((b) => <HistoryRow key={b.id} b={b} />)}</ul>
         )}
-      </div>
+      </Card>
+
+      {confirmDialog}
     </div>
   );
 }

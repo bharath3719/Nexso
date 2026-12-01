@@ -15,7 +15,6 @@ import { AppShell, TOPBAR_BUTTON_CLASS } from "../shell/AppShell.jsx";
 import { GuideLauncher } from "../guide/GuideLauncher.jsx";
 import { RouteErrorBoundary } from "../shared/ErrorBoundary.jsx";
 // The unmigrated secretary pages rely on the sec-* classes defined here.
-import "../../styles/SecretaryLayout.css";
 
 const SECRETARY_NAV = [
   {

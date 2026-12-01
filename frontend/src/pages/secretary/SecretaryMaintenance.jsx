@@ -1,157 +1,181 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { DefaultButton, Spinner, Icon } from "@fluentui/react";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { api } from "../../services/api.js";
+/**
+ * SecretaryMaintenance.jsx
+ * ─────────────────────────
+ * Monthly maintenance: collect dues (generate, remind, mark paid, verify UPI
+ * payments), build the expense sheet that bills are made from, see the yearly
+ * tally, and close / reopen a month's accounts.
+ */
+
+import * as React from "react";
+import {
+  FileDown, FileText, Lock, LockOpen, LoaderCircle, ReceiptIndianRupee, TableProperties, WalletCards,
+} from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { MonthPicker } from "@/components/blocks/MonthPicker";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { SimpleSelect } from "@/components/blocks/SimpleSelect";
 import {
   currentMonth, Toast, StatsGrid, DuesTable,
-  useShowToast, ErrorBanner, MonthInput, StatusFilterSelect, MaintenanceConfigBar,
+  useShowToast, ErrorBanner, MaintenanceConfigBar,
   GenerateDuesButtons, updateDue, computeUpdatedStats,
-} from "../../components/maintenance/MaintenanceShared.jsx";
-import { UpiSetupModal } from "../../components/maintenance/UpiSetupModal.jsx";
-import { ExpenseSheetTab } from "../../components/maintenance/ExpenseSheetTab.jsx";
-import { AccountTallyTab } from "../../components/maintenance/AccountTallyTab.jsx";
-import { formatMonth } from "../../utils/formatDate.js";
-import "../../styles/SecretaryLayout.css";
-import "../../styles/Maintenance.css";
+} from "@/components/maintenance/MaintenanceShared";
+import { UpiSetupModal } from "@/components/maintenance/UpiSetupModal";
+import { ExpenseSheetTab } from "@/components/maintenance/ExpenseSheetTab";
+import { AccountTallyTab } from "@/components/maintenance/AccountTallyTab";
+import { api } from "@/services/api";
+import { formatMonth } from "@/utils/formatDate";
+// Only for the @media print rule that isolates the invoice preview.
+import "@/styles/Maintenance.css";
 
-// ── Close Month Modal ─────────────────────────────────────────────────────────
+const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 
-function CloseMonthModal({ month, stats, onClose, onConfirm, closing }) {
-  const [notes, setNotes] = useState("");
-  const ml = formatMonth(month);
+const STATUS_FILTER_OPTIONS = [
+  { value: "ALL",                  label: "All statuses" },
+  { value: "PENDING",              label: "Pending" },
+  { value: "PENDING_VERIFICATION", label: "Awaiting verification" },
+  { value: "PAID",                 label: "Paid" },
+  { value: "OVERDUE",              label: "Overdue" },
+  { value: "WAIVED",               label: "Waived" },
+];
+
+// ── Close / reopen month ────────────────────────────────────────────────────
+
+function CloseMonthDialog({ open, month, stats, onOpenChange, onConfirm, closing }) {
+  const [notes, setNotes] = React.useState("");
+  React.useEffect(() => { if (open) setNotes(""); }, [open]);
 
   return (
-    <div className="maint-modal-overlay" onClick={onClose}>
-      <div className="maint-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
-        <div className="maint-modal-header">
-          <div>
-            <div className="maint-modal-title">Close Month Accounts</div>
-            <div className="maint-modal-subtitle">{ml}</div>
-          </div>
-          <button className="maint-modal-close" onClick={onClose}>✕</button>
-        </div>
-        <div className="maint-modal-body">
-          <div style={{ background: "#fef3c7", border: "1px solid #f59e0b", borderRadius: 8, padding: "12px 16px", marginBottom: 16, fontSize: 13 }}>
-            <strong>What happens when you close:</strong>
-            <ul style={{ margin: "8px 0 0 16px", padding: 0, lineHeight: 1.8 }}>
-              <li>All <strong>{stats?.pending || 0} Pending</strong> dues will be marked <strong>Overdue</strong></li>
-              <li>The month will be <strong>locked</strong> — no more edits to dues</li>
-              <li>A closure summary PDF will be available for download</li>
-              <li>Arrears carry forward automatically to next month's bills</li>
-            </ul>
-          </div>
+    <Dialog open={open} onOpenChange={(o) => !closing && onOpenChange(o)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Close {formatMonth(month)} accounts?</DialogTitle>
+          <DialogDescription>Closing locks the month. You can reopen it later; reopening is logged.</DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-4">
+          <ul className="grid gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <li>• All <strong>{stats?.pending || 0} pending</strong> dues will be marked <strong>overdue</strong>.</li>
+            <li>• The month is <strong>locked</strong>: no more edits to dues.</li>
+            <li>• A closure summary PDF becomes available to download.</li>
+            <li>• Arrears carry forward automatically to next month's bills.</li>
+          </ul>
+
           {stats?.pendingVerification > 0 && (
-            <div style={{ background: "#f5f3ff", border: "1px solid #8b5cf6", borderRadius: 8, padding: "12px 16px", marginBottom: 16, fontSize: 13, color: "#5b21b6" }}>
-              <strong>{stats.pendingVerification} payment{stats.pendingVerification > 1 ? "s" : ""} still awaiting verification.</strong>
-              {" "}Confirm them against your bank statement first — once the month is
-              closed you'll have to reopen it to record them.
-            </div>
+            <p className="rounded-lg border border-violet-200 bg-violet-50 p-4 text-sm text-violet-900">
+              <strong>{stats.pendingVerification} payment{stats.pendingVerification > 1 ? "s" : ""} still awaiting verification.</strong>{" "}
+              Confirm them against your bank statement first. Once the month is closed you'll have to reopen it to record them.
+            </p>
           )}
+
           {stats && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16, fontSize: 13 }}>
-              <div style={{ background: "#f0fdf4", padding: "8px 12px", borderRadius: 6 }}>
-                <div style={{ color: "#16a34a", fontWeight: 700 }}>₹{Number(stats.collectedAmount || 0).toLocaleString("en-IN")}</div>
-                <div style={{ color: "#64748b", fontSize: 11 }}>Collected ({stats.paid} dues)</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-lg bg-emerald-50 p-3">
+                <p className="text-lg font-semibold text-emerald-700 tabular-nums">{inr(stats.collectedAmount)}</p>
+                <p className="text-xs text-muted-foreground">Collected ({stats.paid} dues)</p>
               </div>
-              <div style={{ background: "#fff7ed", padding: "8px 12px", borderRadius: 6 }}>
-                <div style={{ color: "#ea580c", fontWeight: 700 }}>₹{Number(stats.totalAmount - stats.collectedAmount).toLocaleString("en-IN")}</div>
-                <div style={{ color: "#64748b", fontSize: 11 }}>Pending / Overdue ({stats.pending + stats.overdue} dues)</div>
+              <div className="rounded-lg bg-orange-50 p-3">
+                <p className="text-lg font-semibold text-orange-700 tabular-nums">{inr(stats.totalAmount - stats.collectedAmount)}</p>
+                <p className="text-xs text-muted-foreground">Pending / overdue ({stats.pending + stats.overdue} dues)</p>
               </div>
             </div>
           )}
-          <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>
-            Notes (optional)
-          </label>
-          <textarea
-            className="maint-sheet-input"
-            style={{ width: "100%", minHeight: 64, resize: "vertical", fontFamily: "inherit" }}
-            placeholder="e.g. 'Water pump repair deferred to next month'"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
+
+          <div className="grid gap-2">
+            <Label htmlFor="close-notes">Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Textarea
+              id="close-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Water pump repair deferred to next month"
+              className="min-h-16"
+            />
+          </div>
         </div>
-        <div className="maint-modal-footer">
-          <DefaultButton text="Cancel" onClick={onClose} styles={{ root: { height: 32 } }} />
-          <DefaultButton
-            text={closing ? "Closing…" : "Close Month"}
-            onClick={() => onConfirm(notes)}
-            disabled={closing}
-            styles={{ root: { height: 32, background: "#dc2626", borderColor: "#dc2626", color: "#fff" } }}
-          />
-        </div>
-      </div>
-    </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={closing}>Cancel</Button>
+          <Button variant="destructive" onClick={() => onConfirm(notes)} disabled={closing}>
+            {closing ? <LoaderCircle className="animate-spin" /> : <Lock aria-hidden="true" />}
+            {closing ? "Closing…" : "Close month"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// ── Reopen Month Modal ────────────────────────────────────────────────────────
-
-function ReopenMonthModal({ month, onClose, onConfirm, reopening }) {
-  const [reason, setReason] = useState("");
-  const ml = formatMonth(month);
+function ReopenMonthDialog({ open, month, onOpenChange, onConfirm, reopening }) {
+  const [reason, setReason] = React.useState("");
+  React.useEffect(() => { if (open) setReason(""); }, [open]);
 
   return (
-    <div className="maint-modal-overlay" onClick={onClose}>
-      <div className="maint-modal" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-        <div className="maint-modal-header">
-          <div className="maint-modal-title">Reopen {ml}</div>
-          <button className="maint-modal-close" onClick={onClose}>✕</button>
-        </div>
-        <div className="maint-modal-body">
-          <p style={{ fontSize: 13, color: "#374151", marginBottom: 12 }}>
-            Reopening will allow editing dues again. This action is logged for audit purposes.
-          </p>
-          <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", display: "block", marginBottom: 4 }}>
-            Reason for reopening <span style={{ color: "#dc2626" }}>*</span>
-          </label>
-          <textarea
-            className="maint-sheet-input"
-            style={{ width: "100%", minHeight: 64, resize: "vertical", fontFamily: "inherit" }}
-            placeholder="e.g. 'Payment reference was entered incorrectly'"
+    <Dialog open={open} onOpenChange={(o) => !reopening && onOpenChange(o)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Reopen {formatMonth(month)}?</DialogTitle>
+          <DialogDescription>Reopening lets you edit dues again. It's logged for audit.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label htmlFor="reopen-reason" className="gap-1">
+            Reason for reopening <span className="text-destructive" aria-hidden="true">*</span>
+          </Label>
+          <Textarea
+            id="reopen-reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Payment reference was entered incorrectly"
+            className="min-h-16"
+            autoFocus
           />
         </div>
-        <div className="maint-modal-footer">
-          <DefaultButton text="Cancel" onClick={onClose} styles={{ root: { height: 32 } }} />
-          <DefaultButton
-            text={reopening ? "Reopening…" : "Reopen Month"}
-            onClick={() => onConfirm(reason)}
-            disabled={reopening || !reason.trim()}
-            styles={{ root: { height: 32 } }}
-          />
-        </div>
-      </div>
-    </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={reopening}>Cancel</Button>
+          <Button onClick={() => onConfirm(reason)} disabled={reopening || !reason.trim()}>
+            {reopening ? <LoaderCircle className="animate-spin" /> : <LockOpen aria-hidden="true" />}
+            {reopening ? "Reopening…" : "Reopen month"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function SecretaryMaintenance() {
-  const [activeTab,    setActiveTab]    = useState("dues");
-  const [month,        setMonth]        = useState(currentMonth());
-  const [dues,         setDues]         = useState([]);
-  const [stats,        setStats]        = useState(null);
-  const [config,       setConfig]       = useState({ maintenance_enabled: true, maintenance_upi_id: "", maintenance_payee_name: "" });
-  const [loading,      setLoading]      = useState(true);
-  const [error,        setError]        = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [showUpi,      setShowUpi]      = useState(false);
-  const [savingCfg,    setSavingCfg]    = useState(false);
-  const [generating,   setGenerating]   = useState(false);
-  const [reminding,    setReminding]    = useState(false);
+  const [activeTab,    setActiveTab]    = React.useState("dues");
+  const [month,        setMonth]        = React.useState(currentMonth());
+  const [dues,         setDues]         = React.useState([]);
+  const [stats,        setStats]        = React.useState(null);
+  const [config,       setConfig]       = React.useState({ maintenance_enabled: true, maintenance_upi_id: "", maintenance_payee_name: "" });
+  const [loading,      setLoading]      = React.useState(true);
+  const [error,        setError]        = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [showUpi,      setShowUpi]      = React.useState(false);
+  const [savingCfg,    setSavingCfg]    = React.useState(false);
+  const [generating,   setGenerating]   = React.useState(false);
+  const [reminding,    setReminding]    = React.useState(false);
 
-  const [closure,     setClosure]     = useState(null);
-  const [showClose,   setShowClose]   = useState(false);
-  const [showReopen,  setShowReopen]  = useState(false);
-  const [closing,     setClosing]     = useState(false);
-  const [reopening,   setReopening]   = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const [closure,     setClosure]     = React.useState(null);
+  const [showClose,   setShowClose]   = React.useState(false);
+  const [showReopen,  setShowReopen]  = React.useState(false);
+  const [closing,     setClosing]     = React.useState(false);
+  const [reopening,   setReopening]   = React.useState(false);
+  const [downloading, setDownloading] = React.useState(false);
 
   const [toast, showToast] = useShowToast();
+  const requestId = React.useRef(0);
 
-  const load = useCallback(async (m = month, sf = statusFilter) => {
+  const load = React.useCallback(async (m = month, sf = statusFilter) => {
+    const id = ++requestId.current;
     setLoading(true);
     setError("");
     try {
@@ -161,21 +185,20 @@ export function SecretaryMaintenance() {
         api.secretary.maintenance.list(params),
         api.secretary.maintenance.getClosure(m).catch(() => ({ status: "OPEN" })),
       ]);
+      if (id !== requestId.current) return;
       setDues(data.dues   || []);
       setStats(data.stats || null);
       setClosure(closureData);
       if (data.config) setConfig(data.config);
     } catch {
-      setError("Failed to load maintenance data.");
+      if (id === requestId.current) setError("Failed to load maintenance data.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [month, statusFilter]);
 
-  useEffect(() => { load(); }, [load]);
-
-  const handleMonthChange  = (e) => { setMonth(e.target.value);       load(e.target.value, statusFilter); };
-  const handleFilterChange = (e) => { setStatusFilter(e.target.value); load(month, e.target.value); };
+  // `load` changes whenever month or filter does, so this one effect covers both.
+  React.useEffect(() => { load(); }, [load]);
 
   const toggleFeature = async (_, checked) => {
     setSavingCfg(true);
@@ -208,10 +231,7 @@ export function SecretaryMaintenance() {
     setGenerating(true);
     try {
       const data = await api.secretary.maintenance.generate(month);
-      showToast(
-        `Generated ${data.created} dues for ${month}` +
-        (data.skipped ? ` (${data.skipped} already existed)` : ""),
-      );
+      showToast(`Generated ${data.created} dues for ${formatMonth(month)}` + (data.skipped ? ` (${data.skipped} already existed)` : ""));
       await load(month, statusFilter);
     } catch {
       showToast("Failed to generate dues.");
@@ -243,7 +263,7 @@ export function SecretaryMaintenance() {
       const data = await api.secretary.maintenance.closeMonth(month, notes);
       setClosure(data.closure);
       setShowClose(false);
-      showToast(`${month} accounts closed successfully.`);
+      showToast(`${formatMonth(month)} accounts closed.`);
       await load(month, statusFilter);
     } catch (err) {
       showToast(err?.data?.message || "Failed to close month.");
@@ -258,7 +278,7 @@ export function SecretaryMaintenance() {
       const data = await api.secretary.maintenance.reopenMonth(month, reason);
       setClosure(data.closure);
       setShowReopen(false);
-      showToast(`${month} reopened.`);
+      showToast(`${formatMonth(month)} reopened.`);
     } catch {
       showToast("Failed to reopen month.");
     } finally {
@@ -277,7 +297,7 @@ export function SecretaryMaintenance() {
     }
   };
 
-  const handleDownloadInvoicePdf = useCallback(async (due) => {
+  const handleDownloadInvoicePdf = React.useCallback(async (due) => {
     try {
       await api.secretary.maintenance.downloadInvoicePdf(due.id, `${due.unit_number || due.id}-${month}`);
     } catch {
@@ -285,13 +305,13 @@ export function SecretaryMaintenance() {
     }
   }, [month, showToast]);
 
-  const handleUpdate = useCallback(
+  const handleUpdate = React.useCallback(
     (id, payload) => updateDue({ updateFn: api.secretary.maintenance.updateDue, id, payload, setDues, setStats, showToast }),
     [showToast],
   );
 
   // Confirm / reject a UPI payment the resident reported via their pay link.
-  const applyDue = useCallback((updated) => {
+  const applyDue = React.useCallback((updated) => {
     setDues((prev) => {
       const next = prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d));
       setStats(computeUpdatedStats(next));
@@ -299,7 +319,7 @@ export function SecretaryMaintenance() {
     });
   }, []);
 
-  const handleVerify = useCallback(async (id) => {
+  const handleVerify = React.useCallback(async (id) => {
     try {
       const data = await api.secretary.maintenance.verifyPayment(id);
       applyDue(data.due);
@@ -309,7 +329,7 @@ export function SecretaryMaintenance() {
     }
   }, [applyDue, showToast]);
 
-  const handleReject = useCallback(async (id, reason) => {
+  const handleReject = React.useCallback(async (id, reason) => {
     try {
       const data = await api.secretary.maintenance.rejectPayment(id, reason);
       applyDue(data.due);
@@ -323,125 +343,145 @@ export function SecretaryMaintenance() {
   const isClosed = closure?.status === "CLOSED";
 
   return (
-    <div className="sec-page">
-      <PageHeader title="Maintenance" subtitle="Build monthly invoices, generate dues, and track collections" />
+    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <PageHeader title="Maintenance" description="Build monthly invoices, generate dues and track collections." />
 
       <ErrorBanner error={error} />
 
       <MaintenanceConfigBar
         enabled={config.maintenance_enabled}
         isOff={isOff}
-        offText="Currently OFF — residents will not receive reminders."
-        onText="Currently ON — dues will be generated and reminders sent automatically."
+        offText="Off. Residents won't get dues or reminders."
+        onText="On. Dues are generated and reminders sent automatically."
         savingCfg={savingCfg}
         upiId={config.maintenance_upi_id}
         onToggle={toggleFeature}
         onEditUpi={() => setShowUpi(true)}
       />
 
-      <div className="maint-tabs">
-        {[
-          { key: "dues",          label: "Dues Collection", icon: "PaymentCard"   },
-          { key: "expense-sheet", label: "Expense Sheet",   icon: "Documentation" },
-          { key: "tally",         label: "Account Tally",   icon: "BarChart4"     },
-        ].map(({ key, label, icon }) => (
-          <button key={key} className={`maint-tab${activeTab === key ? " maint-tab--active" : ""}`} onClick={() => setActiveTab(key)}>
-            <Icon iconName={icon} style={{ fontSize: 13, marginRight: 6 }} />
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
+        <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <TabsList>
+            <TabsTrigger value="dues" className="px-3"><WalletCards aria-hidden="true" /> Dues collection</TabsTrigger>
+            <TabsTrigger value="expense-sheet" className="px-3"><ReceiptIndianRupee aria-hidden="true" /> Expense sheet</TabsTrigger>
+            <TabsTrigger value="tally" className="px-3"><TableProperties aria-hidden="true" /> Account tally</TabsTrigger>
+          </TabsList>
+        </div>
 
-      {activeTab !== "tally" && (
-        <div className="maint-controls">
-          <MonthInput value={month} onChange={handleMonthChange} />
+        {activeTab !== "tally" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <MonthPicker value={month} onChange={setMonth} className="h-8" />
+            {closure && (
+              <span
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium ring-1 ring-inset",
+                  isClosed ? "bg-slate-100 text-slate-700 ring-slate-500/20" : "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+                )}
+              >
+                {isClosed ? <Lock className="size-3" aria-hidden="true" /> : <LockOpen className="size-3" aria-hidden="true" />}
+                {isClosed ? "Closed" : "Open"}
+              </span>
+            )}
 
-          {closure && (
-            <span className={`maint-closure-pill ${isClosed ? "maint-closure-pill--closed" : "maint-closure-pill--open"}`}>
-              <Icon iconName={isClosed ? "Lock" : "Unlock"} style={{ fontSize: 11, marginRight: 4 }} />
-              {isClosed ? "Closed" : "Open"}
-            </span>
-          )}
-
-          {activeTab === "dues" && (
-            <>
-              <StatusFilterSelect value={statusFilter} onChange={handleFilterChange} />
-              <GenerateDuesButtons
-                generating={generating} reminding={reminding} isOff={isOff || isClosed} dues={dues}
-                onGenerate={handleGenerate} onRemind={handleRemind}
-                generateTitle={
-                  isClosed ? "Month is closed — reopen to generate more dues" :
-                  isOff    ? "Enable maintenance collection first" :
-                  "Create dues for all residents (includes expense sheet breakdown if saved)"
-                }
-              />
-              <DefaultButton
-                iconProps={{ iconName: "ExcelDocument" }}
-                text={downloading ? "Downloading…" : "Register PDF"}
-                onClick={handleDownloadRegister}
-                disabled={downloading || dues.length === 0}
-                title="Download collection register as PDF"
-                styles={{ root: { height: 32, fontSize: 12 } }}
-              />
-              {isClosed ? (
-                <DefaultButton iconProps={{ iconName: "Unlock" }} text="Reopen Month"
-                  onClick={() => setShowReopen(true)} styles={{ root: { height: 32, fontSize: 12 } }} />
-              ) : (
-                <DefaultButton iconProps={{ iconName: "Lock" }} text="Close Month"
-                  onClick={() => setShowClose(true)} disabled={dues.length === 0}
-                  title={dues.length === 0 ? "Generate dues before closing the month" : "Formally close the accounts for this month"}
-                  styles={{ root: { height: 32, fontSize: 12, borderColor: "#dc2626", color: "#dc2626" } }}
+            {activeTab === "dues" && (
+              <>
+                <SimpleSelect
+                  value={statusFilter}
+                  onValueChange={setStatusFilter}
+                  options={STATUS_FILTER_OPTIONS}
+                  size="sm"
+                  aria-label="Filter by status"
+                  className="w-48"
                 />
-              )}
-            </>
-          )}
-        </div>
-      )}
+                <div className="flex flex-wrap gap-2 @4xl/page:ml-auto">
+                  <GenerateDuesButtons
+                    generating={generating} reminding={reminding} isOff={isOff || isClosed} dues={dues}
+                    onGenerate={handleGenerate} onRemind={handleRemind}
+                    generateTitle={
+                      isClosed ? "Month is closed — reopen to generate more dues" :
+                      isOff    ? "Turn on maintenance collection first" :
+                      "Create dues for all residents (includes expense sheet breakdown if saved)"
+                    }
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleDownloadRegister}
+                    disabled={downloading || dues.length === 0}
+                    title="Download collection register as PDF"
+                  >
+                    {downloading ? <LoaderCircle className="animate-spin" /> : <FileDown aria-hidden="true" />}
+                    Register PDF
+                  </Button>
+                  {isClosed ? (
+                    <Button size="sm" variant="outline" onClick={() => setShowReopen(true)}>
+                      <LockOpen aria-hidden="true" /> Reopen month
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                      onClick={() => setShowClose(true)}
+                      disabled={dues.length === 0}
+                      title={dues.length === 0 ? "Generate dues before closing the month" : "Formally close the accounts for this month"}
+                    >
+                      <Lock aria-hidden="true" /> Close month
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
-      {activeTab === "dues" && isClosed && (
-        <div className="maint-closed-banner">
-          <Icon iconName="Lock" style={{ fontSize: 14, marginRight: 8 }} />
-          Accounts for <strong>{formatMonth(month)}</strong> are closed. Dues cannot be edited.{" "}
-          <button className="maint-closed-banner__reopen" onClick={() => setShowReopen(true)}>
-            Reopen to make changes
-          </button>
-          {closure?.status === "CLOSED" && (
-            <button className="maint-closed-banner__pdf"
-              onClick={() => api.secretary.maintenance.downloadClosurePdf(month).catch(() => showToast("Failed to download."))}>
-              <Icon iconName="PDF" style={{ fontSize: 11, marginRight: 4 }} />
-              Download Closure PDF
-            </button>
+        <TabsContent value="dues" className="grid gap-4">
+          {isClosed && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              <span>Accounts for <strong>{formatMonth(month)}</strong> are closed. Dues can't be edited.</span>
+              <div className="flex gap-2 sm:ml-auto">
+                <Button size="xs" variant="outline" onClick={() => setShowReopen(true)}>Reopen to make changes</Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => api.secretary.maintenance.downloadClosurePdf(month).catch(() => showToast("Failed to download."))}
+                >
+                  <FileText aria-hidden="true" /> Closure PDF
+                </Button>
+              </div>
+            </div>
           )}
-        </div>
-      )}
-
-      {activeTab === "dues" && (
-        <>
           <StatsGrid stats={stats} />
           <DuesTable
-            loading={loading} dues={dues}
+            loading={loading}
+            dues={dues}
             emptyMsg={isOff
-              ? "Maintenance collection is currently disabled."
-              : `No dues for ${month}. Build an expense sheet, then click "Generate Dues".`}
+              ? "Maintenance collection is turned off."
+              : `No dues for ${formatMonth(month)} yet. Build an expense sheet, then click Generate dues.`}
             onUpdate={handleUpdate}
             onDownloadPdf={handleDownloadInvoicePdf}
             onVerify={handleVerify}
             onReject={handleReject}
           />
-        </>
-      )}
+        </TabsContent>
 
-      {activeTab === "expense-sheet" && <ExpenseSheetTab month={month} showToast={showToast} />}
-      {activeTab === "tally"         && <AccountTallyTab showToast={showToast} />}
+        <TabsContent value="expense-sheet">
+          {activeTab === "expense-sheet" && <ExpenseSheetTab month={month} showToast={showToast} />}
+        </TabsContent>
+        <TabsContent value="tally">
+          {activeTab === "tally" && <AccountTallyTab showToast={showToast} />}
+        </TabsContent>
+      </Tabs>
 
-      {showClose && (
-        <CloseMonthModal month={month} stats={stats} onClose={() => setShowClose(false)}
-          onConfirm={handleCloseMonth} closing={closing} />
-      )}
-      {showReopen && (
-        <ReopenMonthModal month={month} onClose={() => setShowReopen(false)}
-          onConfirm={handleReopenMonth} reopening={reopening} />
-      )}
+      <CloseMonthDialog
+        open={showClose} month={month} stats={stats}
+        onOpenChange={setShowClose} onConfirm={handleCloseMonth} closing={closing}
+      />
+      <ReopenMonthDialog
+        open={showReopen} month={month}
+        onOpenChange={setShowReopen} onConfirm={handleReopenMonth} reopening={reopening}
+      />
       {showUpi && (
         <UpiSetupModal
           currentUpiId={config.maintenance_upi_id || ""}

@@ -121,7 +121,7 @@ const SECRETARY_GUIDE = {
           type: "note",
           tone: "info",
           title: "Where all of this lives",
-          text: "**Maintenance** in the sidebar has three tabs: **Dues Collection** (the bills and their status), **Expense Sheet** (what you spent), and **Account Tally** (month-by-month history).",
+          text: "**Maintenance** in the sidebar has three tabs: **Dues collection** (the bills and their status), **Expense sheet** (what you spent), and **Account tally** (month-by-month history).",
         },
       ],
     },
@@ -214,9 +214,9 @@ const SECRETARY_GUIDE = {
           items: [
             { t: "Pick the month", d: "Use the month picker at the top. The sheet belongs to that month alone." },
             { t: "Type the total society amount for each line", d: "Not the per-flat amount — the whole society's bill for that item. The Per Unit column fills in as you type." },
-            { t: "Add or remove lines", d: "Use **+ Add Item** for anything the default list doesn't cover. The default rows can be left at zero; rows you added can be deleted with the ✕." },
+            { t: "Add or remove lines", d: "Use **Add item** for anything the default list doesn't cover. The default rows can be left at zero; rows you added can be deleted with the ✕." },
             { t: "Check the summary", d: "The box at the bottom shows fixed per unit, variable per unit, and the total each flat will carry." },
-            { t: "Preview a real bill", d: "**Preview Bill** → pick a resident → see their exact invoice, including arrears and interest, before anyone else sees it." },
+            { t: "Preview a real bill", d: "**Preview bill** → pick a resident → see their exact invoice, including arrears and interest, before anyone else sees it." },
             { t: "Save Expense Sheet", d: "Nothing is billed yet. Saving simply stores the breakdown that the next Generate Dues run will use." },
           ],
         },
@@ -243,7 +243,7 @@ const SECRETARY_GUIDE = {
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Generate Dues"] },
         {
           type: "p",
-          text: "**Generate Dues** creates one bill for every maintenance-enabled unit in the selected month. Here is exactly what it builds:",
+          text: "**Generate dues** creates one bill for every maintenance-enabled unit in the selected month. Here is exactly what it builds:",
         },
         {
           type: "table",
@@ -266,7 +266,7 @@ const SECRETARY_GUIDE = {
           type: "note",
           tone: "warn",
           title: "Bills raised automatically on the 1st carry the base amount only",
-          text: "Nexso auto-generates dues at 08:00 on the 1st of each month for every society with maintenance switched on — but that automatic run bills the **base amount alone**, with no expense-sheet share. Because a unit can only hold one bill per month, a later manual Generate cannot correct it. If you bill by expense sheet, build the sheet and press **Generate Dues** yourself before the 1st.",
+          text: "Nexso auto-generates dues at 08:00 on the 1st of each month for every society with maintenance switched on — but that automatic run bills the **base amount alone**, with no expense-sheet share. Because a unit can only hold one bill per month, a later manual Generate cannot correct it. If you bill by expense sheet, build the sheet and press **Generate dues** yourself before the 1st.",
         },
         {
           type: "note",
@@ -344,7 +344,7 @@ const SECRETARY_GUIDE = {
           rows: [
             ["Paid through the online payment link (gateway)", "**Nothing.** The gateway tells Nexso, and the due flips to Paid on its own."],
             ["Paid by UPI to the society's ID", "The resident types their UTR on the pay page and the due becomes **To verify**. You confirm it against the bank statement."],
-            ["Cash, cheque or a direct bank transfer", "Type the reference in the *Ref / UTR* box and press **Mark Paid**."],
+            ["Cash, cheque or a direct bank transfer", "Type the reference in the *Ref / UTR* box and press **Mark paid**."],
           ],
         },
         {
@@ -450,7 +450,7 @@ const SECRETARY_GUIDE = {
         },
         {
           type: "p",
-          text: "**Interest.** The rate on the expense sheet (21% a year by default) drives the *Interest on Due* line you see on the **Preview Bill** screen and on an arrears invoice: last month's unpaid total, multiplied by the annual rate, divided by twelve.",
+          text: "**Interest.** The rate on the expense sheet (21% a year by default) drives the *Interest on Due* line you see on the **Preview bill** screen and on an arrears invoice: last month's unpaid total, multiplied by the annual rate, divided by twelve.",
         },
         {
           type: "note",
@@ -460,7 +460,7 @@ const SECRETARY_GUIDE = {
         },
         {
           type: "p",
-          text: "**Finding your arrears.** Set the month picker to a past month and set the filter to **Overdue**. Repeat for each month you want to chase. The **Account Tally** tab gives you the same thing at a glance — one row per month, with what was billed against what was collected.",
+          text: "**Finding your arrears.** Set the month picker to a past month and set the filter to **Overdue**. Repeat for each month you want to chase. The **Account tally** tab gives you the same thing at a glance — one row per month, with what was billed against what was collected.",
         },
       ],
     },
@@ -477,14 +477,14 @@ const SECRETARY_GUIDE = {
             ["Unit invoice", "PDF button on any due row", "One resident's bill, with the full item-by-item breakdown and an invoice number. Send it when someone asks what they're paying for."],
             ["Collection register", "**Register PDF** button, Dues Collection tab", "The whole month on one sheet — every unit, amount, status — plus totals. The document to bring to a committee meeting."],
             ["Closure summary", "The closed-month banner, or the Account Tally rows", "The signed-off month: billed, collected, waived, overdue, expenses, surplus/deficit, who closed it and when."],
-            ["Account tally", "**Account Tally** tab", "A year at a glance, month by month, with running totals. Not a PDF — read it on screen."],
+            ["Account tally", "**Account tally** tab", "A year at a glance, month by month, with running totals. Not a PDF — read it on screen."],
           ],
         },
         {
           type: "note",
           tone: "tip",
           title: "Preview before you send",
-          text: "The **Preview Bill** button on the Expense Sheet tab renders any resident's invoice on screen, and prints. Use it to sanity-check a month's figures before a single resident sees them.",
+          text: "The **Preview bill** button on the Expense Sheet tab renders any resident's invoice on screen, and prints. Use it to sanity-check a month's figures before a single resident sees them.",
         },
       ],
     },
@@ -659,7 +659,7 @@ const SECRETARY_GUIDE = {
             },
             {
               q: "A resident insists they paid but their due still shows Pending",
-              a: "Filter by **Awaiting verification** first — if they paid by UPI and declared a UTR, it is waiting on you. If it isn't there, they may have paid without declaring anything; find it in the bank statement and record it manually with **Mark Paid** and the reference.",
+              a: "Filter by **Awaiting verification** first — if they paid by UPI and declared a UTR, it is waiting on you. If it isn't there, they may have paid without declaring anything; find it in the bank statement and record it manually with **Mark paid** and the reference.",
             },
             {
               q: "The amount on a bill is wrong",
@@ -667,7 +667,7 @@ const SECRETARY_GUIDE = {
             },
             {
               q: "I closed the month too early",
-              a: "Reopen it. Press **Reopen Month**, type the reason, make your corrections, and close again — the totals are recomputed from scratch on the second closure. The reopening is logged, which is the point.",
+              a: "Reopen it. Press **Reopen month**, type the reason, make your corrections, and close again — the totals are recomputed from scratch on the second closure. The reopening is logged, which is the point.",
             },
             {
               q: "Residents aren't receiving anything",

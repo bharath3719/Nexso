@@ -100,20 +100,6 @@ export const DEFAULT_VARIABLE_EXPENSE_ITEMS = [
   { particulars: "Non-Occupancy Charges",   total_amount: "" },
 ];
 
-// ─── Announcement options ──────────────────────────────────────────────────────
-export const ANNOUNCEMENT_CATEGORY_OPTIONS = [
-  { key: "GENERAL",     text: "General"     },
-  { key: "MAINTENANCE", text: "Maintenance" },
-  { key: "NOTICE",      text: "Notice"      },
-  { key: "EVENT",       text: "Event"       },
-  { key: "EMERGENCY",   text: "Emergency"   },
-];
-
-export const ANNOUNCEMENT_PRIORITY_OPTIONS = [
-  { key: "NORMAL", text: "Normal" },
-  { key: "URGENT", text: "Urgent" },
-];
-
 // ─── Resident form options ─────────────────────────────────────────────────────
 export const RESIDENT_TYPE_OPTIONS = [
   { key: "OWNER",  text: "Owner"  },

@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/blocks/EmptyState";
 import { PageHeader } from "@/components/blocks/PageHeader";
 import { TICKET_STATUS, TicketStatusBadge } from "@/components/blocks/TicketStatusBadge";
 import { TicketRowButton, TicketTitle, ticketAge } from "@/components/blocks/TicketTitle";
@@ -69,18 +70,6 @@ function ListSkeleton() {
           <Skeleton className="h-5 w-20 rounded-full" />
         </div>
       ))}
-    </div>
-  );
-}
-
-function EmptyState({ icon: Icon, title, children }) {
-  return (
-    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-5" aria-hidden="true" />
-      </span>
-      <p className="mt-4 text-sm font-medium text-foreground">{title}</p>
-      {children && <div className="mt-1 max-w-sm text-sm text-muted-foreground">{children}</div>}
     </div>
   );
 }

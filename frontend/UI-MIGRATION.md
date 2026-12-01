@@ -1,6 +1,6 @@
 # UI migration: Fluent UI → Tailwind CSS + shadcn/ui
 
-**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 in progress (secretary shell, dashboard and tickets done)
+**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 done except the Guide drawer (every secretary page is on the new system)
 
 ## Why
 
@@ -54,20 +54,28 @@ system from changing any unmigrated screen.
 4. **Portals need `nx-ui` too.** Radix renders popovers in a portal at the
    end of `<body>`, outside any `.nx-ui` tree. Every shadcn *content* component
    carries `nx-ui` in its base classes: done for `SheetContent`,
-   `DropdownMenuContent`, `DropdownMenuSubContent` and `TooltipContent`. Do the
-   same for `DialogContent`, `PopoverContent`, `SelectContent` etc. as they are
-   added.
+   `DropdownMenuContent`, `DropdownMenuSubContent`, `TooltipContent`,
+   `PopoverContent`, `SelectContent`, `DialogContent` and `AlertDialogContent`.
+   Do the same for any new content component.
 5. **React 18 refs.** shadcn's current components are written for React 19,
    where `ref` is a plain prop. On React 18 a function component used as a
    Radix `asChild` child, or as a direct child of `Presence`, silently loses its
    ref: popovers anchor at (0,0) and exit animations break. Wrap those in
    `React.forwardRef` and mark the patch with a `// Nexso:` comment. Patched so
-   far: `SidebarMenuButton`, `SheetOverlay`. The React 19 upgrade below removes
+   far: `Button`, `Input`, `Textarea`, `SidebarMenuButton`, `SheetOverlay`,
+   `DialogOverlay`, `AlertDialogOverlay`. The React 19 upgrade below removes
    the need.
 6. **No Fluent in migrated files.** No `@fluentui/react` imports, and no `T`,
    `CSS_T`, `cssConstants` or `theme.js`. Use Tailwind tokens instead.
 7. **Adding a shadcn component:** run `npx shadcn@latest add <name>` from
-   `frontend/`, then apply rules 4 and 5 to the new file.
+   `frontend/`, then apply rules 4 and 5 to the new file. If the component
+   depends on one we have patched (e.g. `command` → `dialog`), the CLI stops at
+   an overwrite prompt and hangs: answer no, or add it by hand as
+   `ui/command.jsx` was.
+8. **No browser-native pickers or dialogs.** No `<select>`, `<input type="date">`,
+   `type="month"`, `type="datetime-local"`, `window.confirm` or `window.prompt`
+   in a migrated page. Use the form blocks below; they keep the same value
+   strings, so API payloads don't change.
 
 ### Folder layout
 
@@ -75,7 +83,8 @@ system from changing any unmigrated screen.
 |---|---|
 | `src/components/ui/` | shadcn primitives. Generated, with patches marked `// Nexso:` |
 | `src/components/shell/` | `AppShell`: sidebar, top bar, account menu, shared by all portals |
-| `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet` |
+| `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `EmptyState`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet`, and the form blocks below |
+| `src/components/maintenance/` | migrated in place. `MaintenanceShared` keeps its old exports and props because the Fluent admin Maintenance page still imports it; each UI piece has its own `nx-ui` root |
 | `src/hooks/useDashboardData.js` | moved out of the Fluent `DashboardShared.jsx`, which re-exports it |
 
 ## Per-page recipe
@@ -106,6 +115,23 @@ system from changing any unmigrated screen.
 | `Icon iconName` | `lucide-react` |
 | `CommandBar` | a row of `Button`s |
 
+### Form blocks
+
+| Need | Block | Value |
+|---|---|---|
+| Labelled field with hint / error | `Field` (+ `FormError` for the whole form) | — |
+| Short fixed list | `SimpleSelect` (maps `""` to a sentinel, so "All" filters keep working) | string |
+| Long or searchable list (units, residents) | `Combobox` | any, returned as given |
+| Date | `DatePicker` | `"YYYY-MM-DD"` |
+| Date and time | `DateTimePicker` (date popover + 15-minute `TimeSelect`) | `"YYYY-MM-DDTHH:mm"` local |
+| Month | `MonthPicker` | `"YYYY-MM"` |
+| Yes/no setting | `Switch` in a bordered row with a description | boolean |
+| Confirm a destructive action | `useConfirm()` → `await confirm({ title, description, confirmText, destructive })` | boolean |
+
+Create and edit forms open in a `Dialog`, not inline on the page. Long forms use
+`grid-rows-[auto_minmax(0,1fr)_auto]` on `DialogContent` so the body scrolls
+between a fixed header and footer.
+
 ### Visual conventions
 
 - Surfaces: shadcn `Card`, 12px radius (`--radius: 0.75rem`), hairline border plus `shadow-xs`.
@@ -126,16 +152,18 @@ system from changing any unmigrated screen.
 - [x] Shell: `SecretaryLayout` → `AppShell`
 - [x] Dashboard: hero with ticket summary, KPI tiles (invites pending, resolved-awaiting-close), recent tickets (table/list by width), quick actions + emergency card
 - [x] Tickets: status tabs, client-side search over the loaded page, table/list by width, read-only `TicketDetailSheet` (complaint, escalation note, lifecycle with who it's waiting on). The dashboard's recent tickets open the same sheet.
-- [ ] Residents (559)
-- [ ] Announcements (232)
-- [ ] Events (186)
-- [ ] Polls (263)
-- [ ] Broadcast (366)
-- [ ] Maintenance (458) + `components/maintenance/*`
-- [ ] Finances (`SecretaryExpenses`, 990, the largest)
-- [ ] Profile (290) + `PasswordChangeFields`, `UpiSetupModal`
+- [x] Form-control kit: `Select`, `Popover`, `Calendar`, `Dialog`, `AlertDialog`, `Command`, `Switch`, `Checkbox`, `Textarea`, `Label` + the form blocks above
+- [x] Residents: table/list by width, row menu, add/edit dialog with a searchable unit picker
+- [x] Announcements: card feed, create dialog (category select, urgent / pin switches)
+- [x] Events: upcoming and past sections, create dialog with `DateTimePicker`
+- [x] Polls: results in a side sheet, create dialog with option rows and an optional closing time
+- [x] Broadcast: template and audience chips, tower select, in-app confirmations
+- [x] Maintenance + `components/maintenance/*` (incl. `UpiSetupModal`): tabs, `MonthPicker`, dues table, close / reopen dialogs, reject-reason dialog instead of `window.prompt`
+- [x] Finances (`SecretaryExpenses`): tabs, ledger tables, expense / income dialogs with `DatePicker`
+- [x] Profile
 - [ ] Guide drawer (`GuideDrawer.jsx`, shared by every portal)
-- [ ] Delete `SecretaryLayout.css` once no `sec-*` class is left
+- [x] Delete `SecretaryLayout.css` (no `sec-*` class left)
+- [ ] `Maintenance.css`: the admin page still uses `.maint-controls`, and its `@media print` rule isolates the invoice preview. Move the print rule into `tailwind.css` and delete the rest when admin Maintenance migrates
 
 ### Phase 2: resident portal
 - [ ] `ResidentLayout` → `AppShell`
@@ -147,7 +175,7 @@ system from changing any unmigrated screen.
 
 ### Phase 4: admin (NEXSO_ADMIN)
 - [ ] `Layout.jsx` → `AppShell`
-- [ ] Dashboard, Users, Payments, Complaints, Maintenance, Vendors (+ `VendorDetail`, `VendorDocuments`)
+- [ ] Dashboard, Users, Payments, Complaints, Maintenance, Vendors (+ `VendorDetail`, `VendorDocuments`). Admin Maintenance already renders the migrated `MaintenanceShared` pieces and `UpiSetupModal`; what's left there is its own page frame and society `Dropdown`. Then drop the event-shaped `onChange` shims in `MonthInput` / `StatusFilterSelect`
 - [ ] `TicketsTable`, `UsersTable` (`DetailsList` → TanStack Table)
 - [ ] Onboarding list, onboarding wizard (`OnboardingNew`, 1,725 lines), `SocietyDetail` (1,113) + modals, `Society3DView`
 
