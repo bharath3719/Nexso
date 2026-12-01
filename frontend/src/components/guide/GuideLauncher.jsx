@@ -18,8 +18,8 @@ const GuideDrawer = React.lazy(() =>
   import("./GuideDrawer.jsx").then((m) => ({ default: m.GuideDrawer })),
 );
 
-// className replaces the default white-on-blue header styling, which the Fluent
-// admin and vendor headers still use. The new AppShell passes
+// className replaces the default white-on-blue header styling, which only the
+// Fluent admin header (Layout.jsx) still uses. Portals on the new AppShell pass
 // TOPBAR_BUTTON_CLASS so the launcher matches its light top bar.
 export function GuideLauncher({ role, className = "guide-launch" }) {
   const [open,    setOpen]    = React.useState(false);

@@ -11,9 +11,12 @@
  * `nx-ui` on its own root element.
  *
  * Props
- *   navGroups  [{ label?, items: [{ title, path, icon, hidden? }] }]
+ *   navGroups  [{ label?, items: [{ title, path, icon, hidden?, badge?, badgeLabel? }] }]
  *              `hidden` items aren't drawn but still name the page in the top bar
  *              (e.g. a profile page reached from the footer menu).
+ *              `badge` (a number) draws a count pill, or a dot when the sidebar
+ *              is collapsed to icons; nothing is drawn while it is 0.
+ *              `badgeLabel` is the screen-reader wording, e.g. "3 new".
  *   rootPath   the portal's home path. Matched exactly, every other item by prefix.
  *   context    { title, subtitle, icon } shown at the top of the sidebar
  *   user       { name, role } shown in the sidebar footer
@@ -39,6 +42,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -129,6 +133,16 @@ const NAV_ITEM_CLASS = cn(
   "group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0",
 );
 
+// Count pill beside a nav item: red for attention, yellow on the navy active row.
+// The peer-* overrides replace shadcn's own badge colours, which would put a
+// navy number on the navy active row.
+const NAV_BADGE_CLASS = cn(
+  "right-2 rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white",
+  "peer-data-[size=default]/menu-button:top-2",
+  "peer-hover/menu-button:text-white",
+  "peer-data-[active=true]/menu-button:bg-brand-yellow peer-data-[active=true]/menu-button:text-brand-navy",
+);
+
 function NavGroups({ navGroups, activeItem }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const closeOnMobile = () => { if (isMobile) setOpenMobile(false); };
@@ -145,21 +159,40 @@ function NavGroups({ navGroups, activeItem }) {
         </SidebarGroupLabel>
       )}
       <SidebarMenu className="gap-0.5">
-        {group.items.map((item) => (
-          <SidebarMenuItem key={item.path}>
-            <SidebarMenuButton
-              asChild
-              isActive={activeItem?.path === item.path}
-              tooltip={item.title}
-              className={NAV_ITEM_CLASS}
-            >
-              <Link to={item.path} onClick={closeOnMobile}>
-                <item.icon aria-hidden="true" />
-                <span>{item.title}</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
+        {group.items.map((item) => {
+          const badge = item.badge > 0 ? item.badge : 0;
+          const badgeLabel = badge ? item.badgeLabel || `${badge} new` : "";
+          return (
+            <SidebarMenuItem key={item.path}>
+              <SidebarMenuButton
+                asChild
+                isActive={activeItem?.path === item.path}
+                tooltip={badge ? `${item.title} (${badgeLabel})` : item.title}
+                className={cn(NAV_ITEM_CLASS, badge && "pr-10")}
+              >
+                <Link to={item.path} onClick={closeOnMobile}>
+                  <item.icon aria-hidden="true" />
+                  <span>
+                    {item.title}
+                    {badge > 0 && <span className="sr-only">, {badgeLabel}</span>}
+                  </span>
+                </Link>
+              </SidebarMenuButton>
+              {badge > 0 && (
+                <>
+                  <SidebarMenuBadge aria-hidden="true" className={NAV_BADGE_CLASS}>
+                    {badge > 99 ? "99+" : badge}
+                  </SidebarMenuBadge>
+                  {/* Collapsed to icons, the count pill is hidden; a dot stands in. */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full bg-rose-500 ring-2 ring-sidebar group-data-[collapsible=icon]:block"
+                  />
+                </>
+              )}
+            </SidebarMenuItem>
+          );
+        })}
       </SidebarMenu>
     </SidebarGroup>
   ));

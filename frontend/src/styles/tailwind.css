@@ -45,6 +45,8 @@
 @source "../components/guide/GuideDrawer.jsx";
 @source "../components/layout/ResidentLayout.jsx";
 @source "../pages/resident";
+@source "../components/layout/VendorLayout.jsx";
+@source "../pages/vendor";
 
 @custom-variant dark (&:is(.dark *));
 

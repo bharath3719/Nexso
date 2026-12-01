@@ -701,15 +701,15 @@ const VENDOR_GUIDE = {
       blocks: [
         {
           type: "p",
-          text: "Nexso is how the societies you serve send you work. A resident reports a problem, the society routes it to a vendor in the right trade, and if that's you, it lands in **My Tickets**. Your whole job in this portal is to keep those tickets honest: start them when you start, resolve them when they're done.",
+          text: "Nexso is how the societies you serve send you work. A resident reports a problem, the society routes it to a vendor in the right trade, and if that's you, it lands in **My tickets**. Your whole job in this portal is to keep those tickets honest: start them when you start, resolve them when they're done.",
         },
         {
           type: "table",
           head: ["Screen", "What it shows"],
           rows: [
             ["Dashboard", "How many tickets are waiting, in progress, resolved and closed"],
-            ["My Tickets", "Every job assigned to you, with the resident's contact and location"],
-            ["My Profile", "Your business details, trades and verification status"],
+            ["My tickets", "Every job assigned to you, with the resident's contact and location"],
+            ["My profile", "Your business details, trades and verification status. Open it from the account menu at the bottom of the sidebar"],
           ],
         },
         {
@@ -734,7 +734,7 @@ const VENDOR_GUIDE = {
           type: "bullets",
           items: [
             "Sign in at the Vendor Portal login (the **Vendor Portal** link at the bottom of the main sign-in screen).",
-            "Change your password later from **My Profile** whenever you want.",
+            "Change your password later from **My profile** (account menu, bottom of the sidebar) whenever you want.",
             "Forgotten it? Nexso support has to reset it — there is no self-service reset.",
           ],
         },
@@ -748,15 +748,15 @@ const VENDOR_GUIDE = {
       blocks: [
         {
           type: "p",
-          text: "Before work is routed to you, Nexso verifies your business — your documents, trades and contact details. Your current status is on **My Profile**.",
+          text: "Before work is routed to you, Nexso verifies your business — your documents, trades and contact details. Your current status is on **My profile**.",
         },
         {
           type: "chips",
           items: [
-            { label: "VERIFICATION_PENDING", tone: "amber", d: "Under review. You can sign in, but jobs generally won't be routed to you yet." },
-            { label: "APPROVED",             tone: "green", d: "Verified and in the pool — tickets in your trades can be assigned to you." },
-            { label: "REJECTED",             tone: "red",   d: "Verification was declined, with a reason. Contact Nexso to sort it out." },
-            { label: "SUSPENDED",            tone: "slate", d: "Temporarily paused, with a reason on record. No new work until it's lifted." },
+            { label: "Under review", tone: "amber", d: "Under review. You can sign in, but jobs generally won't be routed to you yet." },
+            { label: "Verified",     tone: "green", d: "Verified and in the pool — tickets in your trades can be assigned to you." },
+            { label: "Rejected",     tone: "red",   d: "Verification was declined, with a reason. Contact Nexso to sort it out." },
+            { label: "Suspended",    tone: "slate", d: "Temporarily paused, with a reason on record. No new work until it's lifted." },
           ],
         },
         {
@@ -778,7 +778,7 @@ const VENDOR_GUIDE = {
           items: [
             { t: "A resident reports a problem", d: "Usually by WhatsApp to their society. It becomes a ticket with a category, a description and a priority." },
             { t: "The society assigns it to you", d: "Based on your trades. The ticket moves to **Assigned** and is yours." },
-            { t: "You're notified", d: "The bell in the header shows a count, refreshed every 30 seconds, and **My Tickets** in the sidebar carries the same number. Tapping the bell opens your new jobs." },
+            { t: "You're notified", d: "The bell in the top bar shows a count, refreshed every 30 seconds, and **My tickets** in the sidebar carries the same number. Tapping the bell opens your new jobs." },
             { t: "The resident is told too", d: "They get a WhatsApp saying your business has been assigned and will attend shortly. That message sets their expectations — and starts your clock." },
           ],
         },
@@ -796,7 +796,7 @@ const VENDOR_GUIDE = {
       title: "Working a ticket",
       icon: "Wrench",
       blocks: [
-        { type: "where", path: ["My Tickets", "click any row"] },
+        { type: "where", path: ["My tickets", "click any row"] },
         {
           type: "p",
           text: "Tickets move in one direction only, one step at a time. The portal shows exactly one button, and it is always the right next step:",
@@ -804,14 +804,14 @@ const VENDOR_GUIDE = {
         {
           type: "steps",
           items: [
-            { t: "Assigned → press ▶ Start Work", d: "Do this when you actually begin — travelling to site counts. The ticket becomes **In Progress** and the resident is told you've started." },
-            { t: "In Progress → press ✓ Mark Resolved", d: "Do this when the job is genuinely finished. The ticket becomes **Resolved** and the resident is told, with an invitation to come back if the problem returns." },
+            { t: "Assigned → press Start work", d: "Do this when you actually begin — travelling to site counts. The ticket becomes **In Progress** and the resident is told you've started." },
+            { t: "In progress → press Mark resolved", d: "Do this when the job is genuinely finished. The portal asks you to confirm, then the ticket becomes **Resolved** and the resident is told, with an invitation to come back if the problem returns." },
             { t: "Closed", d: "The society signs the job off. You don't do this, and nothing more is needed from you." },
           ],
         },
         {
           type: "p",
-          text: "You can act straight from the list using the button on the right of each row, or open the ticket first to see the detail panel — which is usually the better move, because it carries everything you need for the visit:",
+          text: "You can act straight from the list using the button on each row, or open the ticket first to see the detail panel — which is usually the better move, because it carries everything you need for the visit:",
         },
         {
           type: "bullets",
@@ -819,7 +819,7 @@ const VENDOR_GUIDE = {
             "**Category and priority** — what kind of job it is and how urgent",
             "**Description** — the resident's own words about the problem",
             "**Society, tower, floor and unit** — exactly where to go",
-            "**Resident name and WhatsApp** — tap the number to open a chat and confirm a time",
+            "**Resident name and WhatsApp** — tap **Chat on WhatsApp** to confirm a time, or **Call**",
             "**Created and last updated** — how long this has been waiting",
           ],
         },
@@ -846,8 +846,8 @@ const VENDOR_GUIDE = {
           head: ["You press", "They receive"],
           rows: [
             ["(assignment)", "\"Your complaint has been assigned to <your business>. They will attend to it shortly.\""],
-            ["Start Work", "\"<your business> has started working on it. We'll notify you once it's resolved.\""],
-            ["Mark Resolved", "\"Your complaint has been marked as resolved by <your business>. If the issue persists, just message us again.\""],
+            ["Start work", "\"<your business> has started working on it. We'll notify you once it's resolved.\""],
+            ["Mark resolved", "\"Your complaint has been marked as resolved by <your business>. If the issue persists, just message us again.\""],
           ],
         },
         {
@@ -891,8 +891,8 @@ const VENDOR_GUIDE = {
           type: "table",
           head: ["Status", "Your next action"],
           rows: [
-            ["ASSIGNED", "Press **Start Work** when you begin"],
-            ["IN_PROGRESS", "Press **Mark Resolved** when the job is done"],
+            ["ASSIGNED", "Press **Start work** when you begin"],
+            ["IN_PROGRESS", "Press **Mark resolved** when the job is done"],
             ["RESOLVED", "Nothing — waiting on the society to close it"],
             ["CLOSED", "Nothing — finished"],
           ],
@@ -914,7 +914,7 @@ const VENDOR_GUIDE = {
             },
             {
               q: "A ticket vanished from my Assigned list",
-              a: "It moved on — check the **In Progress** filter. Tickets sort by status, so anything you've started drops below the new work.",
+              a: "It moved on — check the **In progress** tab. Tickets sort by status, so anything you've started drops below the new work.",
             },
             {
               q: "It says the ticket was updated elsewhere",
@@ -926,7 +926,7 @@ const VENDOR_GUIDE = {
             },
             {
               q: "The resident isn't answering",
-              a: "Tap the WhatsApp number in the detail panel — it opens a chat directly. If you still can't reach them, leave the ticket In Progress and tell the society; don't mark it resolved.",
+              a: "Tap **Chat on WhatsApp** in the detail panel — it opens a chat directly. If you still can't reach them, leave the ticket In Progress and tell the society; don't mark it resolved.",
             },
             {
               q: "I can't see the resident's number",

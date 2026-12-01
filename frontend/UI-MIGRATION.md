@@ -1,6 +1,6 @@
 # UI migration: Fluent UI → Tailwind CSS + shadcn/ui
 
-**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phases 1–2 done (the secretary and resident portals and the shared Guide drawer are on the new system)
+**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phases 1–3 done (the secretary, resident and vendor portals and the shared Guide drawer are on the new system)
 
 ## Why
 
@@ -82,10 +82,10 @@ system from changing any unmigrated screen.
 | Path | What |
 |---|---|
 | `src/components/ui/` | shadcn primitives. Generated, with patches marked `// Nexso:` |
-| `src/components/shell/` | `AppShell`: sidebar, top bar, account menu, shared by all portals |
+| `src/components/shell/` | `AppShell`: sidebar, top bar, account menu, shared by all portals. A nav item can carry a `badge` count (a dot when the sidebar is collapsed) |
 | `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `EmptyState`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet` (+ `TicketLifecycle`, which takes a `describe` function so each portal words the current step its own way), `AnnouncementCard`, `EventParts` (date tile, when / where line), and the form blocks below |
 | `src/components/maintenance/` | migrated in place. `MaintenanceShared` keeps its old exports and props because the Fluent admin Maintenance page still imports it; each UI piece has its own `nx-ui` root |
-| `src/hooks/useDashboardData.js` | moved out of the Fluent `DashboardShared.jsx`, which re-exports it |
+| `src/hooks/useDashboardData.js` | moved out of the Fluent `DashboardShared.jsx` (deleted in Phase 3, along with `PortalStatCard`) |
 
 ## Per-page recipe
 
@@ -177,9 +177,13 @@ between a fixed header and footer.
 - [x] Visitor passes: Active / Past sections, create dialog with two `DateTimePicker`s, share dialog, revoke via `useConfirm`
 - [x] Delete `ResidentLayout.css` (no `res-*` / `ann-*` class left)
 
-### Phase 3: vendor portal
-- [ ] `VendorLayout` → `AppShell` (keep the notification badge: `SidebarMenuBadge`; pass `TOPBAR_BUTTON_CLASS` to `GuideLauncher`)
-- [ ] Dashboard, Tickets, Profile (~700 lines)
+### Phase 3: vendor portal ✅
+- [x] `VendorLayout` → `AppShell`. The new-ticket count (`/notifications`, polled every 30s) drives a bell in the top bar and a `SidebarMenuBadge` on My tickets, through a new `badge` field on `AppShell` nav items. The layout also re-counts at once when the vendor moves a ticket (`VENDOR_TICKETS_CHANGED` window event), instead of waiting up to 30s. My profile moved to the account menu, as in the other portals
+- [x] `VendorTicketSheet` (in `pages/vendor/`, shared by Dashboard and Tickets): where to go, resident with Chat on WhatsApp / Call, `TicketLifecycle` with vendor wording, and the one action in the footer. `useAdvanceTicket` owns the PATCH, guards double taps, and asks before **Mark resolved**, since it messages the resident and can't be undone
+- [x] Dashboard: navy hero with a "what's waiting" line and a context CTA, KPI tiles that open My tickets on that filter, recent tickets that open the sheet (the old rows only navigated away), and a "How a job moves" card. Polls every 30s like the secretary dashboard
+- [x] Tickets: the status filter lives in `?status=`, so the bell works while you're already on the page (the old page read the param once, on mount). Tab counts come from `/stats`; the old chips counted the loaded, already-filtered page, so every other filter showed 0. Search over the loaded page, Start work / Mark resolved on each row, a page-level error instead of `alert()`
+- [x] Profile: business card with a verification pill per status (the old badge was green whatever the status), details, trades, change password with `Field` + `Input`
+- [x] Delete `VendorLayout.css`, `DashboardShared.jsx` / `.css`, and the unused `TicketTableHeader` / `PRIORITY_COLORS` in `TicketShared.jsx`
 
 ### Phase 4: admin (NEXSO_ADMIN)
 - [ ] `Layout.jsx` → `AppShell`. With `VendorLayout` done too, nothing uses the default `guide-launch` class: delete `Guide.css` and its import in `GuideLauncher.jsx`
