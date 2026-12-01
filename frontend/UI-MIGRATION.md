@@ -1,6 +1,6 @@
 # UI migration: Fluent UI → Tailwind CSS + shadcn/ui
 
-**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 in progress (secretary shell + dashboard done)
+**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 in progress (secretary shell, dashboard and tickets done)
 
 ## Why
 
@@ -75,7 +75,7 @@ system from changing any unmigrated screen.
 |---|---|
 | `src/components/ui/` | shadcn primitives. Generated, with patches marked `// Nexso:` |
 | `src/components/shell/` | `AppShell`: sidebar, top bar, account menu, shared by all portals |
-| `src/components/blocks/` | app-level building blocks (`StatCard`, `TicketStatusBadge`) |
+| `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet` |
 | `src/hooks/useDashboardData.js` | moved out of the Fluent `DashboardShared.jsx`, which re-exports it |
 
 ## Per-page recipe
@@ -125,7 +125,7 @@ system from changing any unmigrated screen.
 ### Phase 1: secretary portal
 - [x] Shell: `SecretaryLayout` → `AppShell`
 - [x] Dashboard: hero with ticket summary, KPI tiles (invites pending, resolved-awaiting-close), recent tickets (table/list by width), quick actions + emergency card
-- [ ] Tickets (97 lines): table + status `Select`, detail `Sheet`
+- [x] Tickets: status tabs, client-side search over the loaded page, table/list by width, read-only `TicketDetailSheet` (complaint, escalation note, lifecycle with who it's waiting on). The dashboard's recent tickets open the same sheet.
 - [ ] Residents (559)
 - [ ] Announcements (232)
 - [ ] Events (186)

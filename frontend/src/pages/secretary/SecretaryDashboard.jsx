@@ -21,6 +21,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatCard } from "@/components/blocks/StatCard";
 import { TicketStatusBadge } from "@/components/blocks/TicketStatusBadge";
+import { TicketRowButton, TicketTitle } from "@/components/blocks/TicketTitle";
+import { TicketDetailSheet } from "@/components/blocks/TicketDetailSheet";
 import { useDashboardData } from "@/hooks/useDashboardData";
 import { ErrorBanner } from "@/components/shared/ErrorBanner";
 import { api } from "@/services/api";
@@ -30,7 +32,7 @@ const QUICK_ACTIONS = [
   { label: "Add resident",  description: "Register a new owner or tenant",   icon: UserPlus,      path: "/secretary/residents" },
   { label: "Broadcast",     description: "Message all or selected residents", icon: Send,          path: "/secretary/broadcast" },
   { label: "Log expense",   description: "Record a society expense",          icon: Wallet,        path: "/secretary/expenses" },
-  { label: "All tickets",   description: "Track and close service requests",  icon: ClipboardList, path: "/secretary/tickets" },
+  { label: "All tickets",   description: "Follow every complaint to sign-off",  icon: ClipboardList, path: "/secretary/tickets" },
 ];
 
 function greeting(date = new Date()) {
@@ -46,16 +48,17 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * One-line ticket summary for the hero, e.g. "3 tickets waiting to be
- * assigned, 2 in progress and 1 ready for you to close."
- * A vendor can only take a ticket as far as RESOLVED. Closing it is the
- * society's job, hence "ready for you to close".
+ * assigned, 2 in progress and 1 awaiting sign-off."
+ * A vendor takes a ticket as far as RESOLVED; Nexso staff then close it
+ * (/api/tickets is admin-only). The secretary only watches, so don't word
+ * any of this as something they need to do.
  */
 function ticketSummary(t) {
   if (!t) return null;
   const parts = [
     [t.open,       "waiting to be assigned"],
     [t.inProgress, "in progress"],
-    [t.resolved,   "ready for you to close"],
+    [t.resolved,   "awaiting sign-off"],
   ].filter(([n]) => n > 0);
 
   if (parts.length === 0) return "You're all caught up. No tickets need your attention right now.";
@@ -115,26 +118,6 @@ function Hero({ societyName, stats, loading }) {
 
 // ── Recent tickets ──────────────────────────────────────────────────────────
 
-function TicketTitle({ t }) {
-  const high = ["HIGH", "URGENT"].includes(String(t.priority).toUpperCase());
-  return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-2">
-        <span className="truncate font-medium text-foreground">{t.category}</span>
-        {high && (
-          <span className="shrink-0 rounded-md bg-rose-50 px-1.5 py-px text-[10px] font-semibold tracking-wide text-rose-700 uppercase ring-1 ring-rose-600/15 ring-inset">
-            High
-          </span>
-        )}
-      </div>
-      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-        <span className="font-mono">{t.ticket_id || `#${t.id}`}</span>
-        {t.description ? ` · ${t.description}` : ""}
-      </p>
-    </div>
-  );
-}
-
 function TicketsEmpty() {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
@@ -165,7 +148,7 @@ function TicketsSkeleton() {
   );
 }
 
-function RecentTickets({ tickets, loading }) {
+function RecentTickets({ tickets, loading, onOpen }) {
   return (
     <Card className="gap-0 overflow-hidden py-0 @5xl/page:col-span-2">
       <CardHeader className="border-b py-5">
@@ -202,8 +185,11 @@ function RecentTickets({ tickets, loading }) {
                 </TableHeader>
                 <TableBody>
                   {tickets.map((t) => (
-                    <TableRow key={t.id}>
-                      <TableCell className="py-3 pl-6"><TicketTitle t={t} /></TableCell>
+                    <TableRow key={t.id} className="relative">
+                      <TableCell className="py-3 pl-6">
+                        <TicketRowButton t={t} onOpen={onOpen} />
+                        <TicketTitle t={t} />
+                      </TableCell>
                       <TableCell className="truncate text-sm text-foreground/80">{t.raised_by_name || "—"}</TableCell>
                       <TableCell className="hidden truncate text-sm @3xl/tickets:table-cell">
                         {t.vendor_name
@@ -223,7 +209,8 @@ function RecentTickets({ tickets, loading }) {
             {/* narrow card: stacked list */}
             <ul className="divide-y @xl/tickets:hidden">
               {tickets.map((t) => (
-                <li key={t.id} className="flex items-start gap-3 px-5 py-3.5">
+                <li key={t.id} className="relative flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-muted/50">
+                  <TicketRowButton t={t} onOpen={onOpen} />
                   <div className="min-w-0 flex-1">
                     <TicketTitle t={t} />
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -307,6 +294,9 @@ export function SecretaryDashboard({ societyName }) {
   // The hook reports loading on every 30s poll. Only skeleton the first load,
   // so the page doesn't flash on each refresh.
   const firstLoad = loading && !stats;
+  const [selected, setSelected] = React.useState(null);
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const openTicket = (ticket) => { setSelected(ticket); setSheetOpen(true); };
   const r = stats?.residents;
   const t = stats?.tickets;
 
@@ -348,16 +338,18 @@ export function SecretaryDashboard({ societyName }) {
           tone={t?.resolved ? "emerald" : "violet"}
           label="In progress"
           value={t?.inProgress}
-          hint={t?.resolved ? `${t.resolved} resolved, ready for you to close` : "Being handled by vendors"}
+          hint={t?.resolved ? `${t.resolved} resolved, awaiting sign-off` : "Being handled by vendors"}
           loading={firstLoad}
           onClick={() => navigate("/secretary/tickets")}
         />
       </section>
 
       <div className="grid items-start gap-6 @5xl/page:grid-cols-3">
-        <RecentTickets tickets={tickets} loading={firstLoad} />
+        <RecentTickets tickets={tickets} loading={firstLoad} onOpen={openTicket} />
         <QuickActions />
       </div>
+
+      <TicketDetailSheet ticket={selected} open={sheetOpen} onOpenChange={setSheetOpen} />
     </div>
   );
 }

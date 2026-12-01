@@ -32,6 +32,7 @@
 @source "../components/blocks";
 @source "../components/layout/SecretaryLayout.jsx";
 @source "../pages/secretary/SecretaryDashboard.jsx";
+@source "../pages/secretary/SecretaryTickets.jsx";
 
 @custom-variant dark (&:is(.dark *));
 

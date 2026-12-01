@@ -144,8 +144,3 @@ export const MAINTENANCE_DUE_DAY_OPTIONS = Array.from({ length: 28 }, (_, i) => 
   return { key: n, text: `${n}${_ordinalSuffix(n)} of every month` };
 });
 
-// ─── Ticket status filter options (includes "ALL" sentinel for dropdowns) ──────
-export const TICKET_STATUS_FILTER_OPTIONS = [
-  { key: "ALL", text: "All Statuses" },
-  ...ticketStatuses.map(({ key, label }) => ({ key, text: label })),
-];

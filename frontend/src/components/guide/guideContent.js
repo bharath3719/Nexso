@@ -525,7 +525,7 @@ const SECRETARY_GUIDE = {
         { type: "where", path: ["Tickets"] },
         {
           type: "p",
-          text: "When a resident messages a complaint on WhatsApp, Nexso turns it into a ticket automatically and it appears on this screen. Your view is **read-only** — you can watch and filter, but assignment is handled by Nexso staff, who route the job to a verified vendor in the right trade.",
+          text: "When a resident messages a complaint on WhatsApp, Nexso turns it into a ticket automatically and it appears on this screen. Your view is **read-only** — you can filter by status, search, and click any ticket to see its full complaint and who it is waiting on — but assignment is handled by Nexso staff, who route the job to a verified vendor in the right trade.",
         },
         TICKET_STATUS_CHIPS,
         {
