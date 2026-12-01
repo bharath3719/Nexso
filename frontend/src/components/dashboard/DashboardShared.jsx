@@ -1,6 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React from "react";
 import { Icon } from "@fluentui/react";
 import "../../styles/DashboardShared.css";
+
+// The hook moved to src/hooks so migrated (non-Fluent) pages can use it without
+// importing this Fluent module. Re-exported here for the unmigrated dashboards.
+export { useDashboardData } from "../../hooks/useDashboardData.js";
 
 export function PortalStatCard({ icon, iconBg, value, label, onClick }) {
   return (
@@ -17,57 +21,4 @@ export function PortalStatCard({ icon, iconBg, value, label, onClick }) {
       </div>
     </div>
   );
-}
-
-export function useDashboardData(fetchStats, fetchTickets, { pollMs = 0, limit = 8 } = {}) {
-  const [stats,   setStats]   = useState(null);
-  const [tickets, setTickets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState("");
-
-  const fetchStatsRef   = useRef(fetchStats);
-  const fetchTicketsRef = useRef(fetchTickets);
-  fetchStatsRef.current   = fetchStats;
-  fetchTicketsRef.current = fetchTickets;
-
-  const [reloadKey, setReloadKey] = useState(0);
-  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      setLoading(true);
-      setError("");
-      try {
-        const [statsData, ticketsData] = await Promise.all([
-          fetchStatsRef.current(),
-          fetchTicketsRef.current({ limit }),
-        ]);
-        if (!cancelled) {
-          setStats(statsData);
-          setTickets(ticketsData.tickets || []);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err?.status === 0
-              ? "Could not reach the server. Check your connection."
-              : "Failed to load dashboard data. Please try again.",
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    load();
-    const interval = pollMs > 0 ? setInterval(() => { if (!cancelled) load(); }, pollMs) : null;
-    return () => {
-      cancelled = true;
-      if (interval) clearInterval(interval);
-    };
-  }, [pollMs, limit, reloadKey]);
-
-  return { stats, tickets, loading, error, reload };
 }

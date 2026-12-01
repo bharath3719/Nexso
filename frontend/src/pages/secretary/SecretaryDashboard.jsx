@@ -1,23 +1,300 @@
-import React from "react";
-import { Text, Spinner, DefaultButton } from "@fluentui/react";
+import * as React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { StatusBadge } from "../../components/tickets/TicketShared.jsx";
-import { PortalStatCard, useDashboardData } from "../../components/dashboard/DashboardShared.jsx";
-import { ErrorBanner } from "../../components/shared/ErrorBanner.jsx";
-import { api } from "../../services/api.js";
-import { formatDayMonth } from "../../utils/formatDate.js";
-import { T } from "../../styles/typography.js";
-import { BRAND } from "../../styles/cssConstants.js";
-import "../../styles/SecretaryLayout.css";
+import {
+  ArrowRight,
+  ChevronRight,
+  CircleCheck,
+  ClipboardList,
+  House,
+  Inbox,
+  LoaderCircle,
+  Send,
+  Siren,
+  UserPlus,
+  Users,
+  Wallet,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatCard } from "@/components/blocks/StatCard";
+import { TicketStatusBadge } from "@/components/blocks/TicketStatusBadge";
+import { useDashboardData } from "@/hooks/useDashboardData";
+import { ErrorBanner } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+import { formatDayMonth } from "@/utils/formatDate";
 
 const QUICK_ACTIONS = [
-  { label: "Emergency Alert",  icon: "Warning",      path: "/secretary/broadcast", emergency: true },
-  { label: "Add Resident",     icon: "AddFriend",    path: "/secretary/residents" },
-  { label: "View All Tickets", icon: "BulletedList", path: "/secretary/tickets"  },
-  { label: "Broadcast",        icon: "Send",         path: "/secretary/broadcast" },
-  { label: "Log Expense",      icon: "Money",        path: "/secretary/expenses"  },
+  { label: "Add resident",  description: "Register a new owner or tenant",   icon: UserPlus,      path: "/secretary/residents" },
+  { label: "Broadcast",     description: "Message all or selected residents", icon: Send,          path: "/secretary/broadcast" },
+  { label: "Log expense",   description: "Record a society expense",          icon: Wallet,        path: "/secretary/expenses" },
+  { label: "All tickets",   description: "Track and close service requests",  icon: ClipboardList, path: "/secretary/tickets" },
 ];
+
+function greeting(date = new Date()) {
+  const h = date.getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+const TODAY_FMT = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long" });
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * One-line ticket summary for the hero, e.g. "3 tickets waiting to be
+ * assigned, 2 in progress and 1 ready for you to close."
+ * A vendor can only take a ticket as far as RESOLVED. Closing it is the
+ * society's job, hence "ready for you to close".
+ */
+function ticketSummary(t) {
+  if (!t) return null;
+  const parts = [
+    [t.open,       "waiting to be assigned"],
+    [t.inProgress, "in progress"],
+    [t.resolved,   "ready for you to close"],
+  ].filter(([n]) => n > 0);
+
+  if (parts.length === 0) return "You're all caught up. No tickets need your attention right now.";
+
+  const phrases = parts.map(([n, what], i) => (i === 0 ? `${plural(n, "ticket", "tickets")} ${what}` : `${n} ${what}`));
+  const last = phrases.pop();
+  return `${phrases.length ? `${phrases.join(", ")} and ` : ""}${last}.`;
+}
+
+// ── Hero ────────────────────────────────────────────────────────────────────
+
+function Hero({ societyName, stats, loading }) {
+  const navigate = useNavigate();
+  const summary = ticketSummary(stats?.tickets);
+
+  return (
+    <section className="relative overflow-hidden rounded-2xl bg-brand-navy px-6 py-7 text-white shadow-sm sm:px-8">
+      {/* decorative glow in the brand's yellow + sky */}
+      <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-16 size-72 rounded-full bg-brand-yellow/25 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 right-40 size-72 rounded-full bg-brand-sky/30 blur-3xl" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:18px_18px]"
+      />
+
+      <div className="relative max-w-2xl">
+        <p className="text-sm text-white/70">
+          {greeting()} · {TODAY_FMT.format(new Date())}
+        </p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{societyName || "My Society"}</h1>
+
+        <div className="mt-3 min-h-6 text-[15px] text-white/85">
+          {loading && !stats ? <Skeleton className="h-5 w-80 max-w-full bg-white/15" /> : summary}
+        </div>
+
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button
+            className="bg-brand-yellow font-semibold text-brand-navy shadow-none hover:bg-brand-yellow/90"
+            onClick={() => navigate("/secretary/tickets")}
+          >
+            Review tickets
+            <ArrowRight aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            className="text-white hover:bg-white/10 hover:text-white"
+            onClick={() => navigate("/secretary/broadcast")}
+          >
+            <Send aria-hidden="true" />
+            Send broadcast
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── Recent tickets ──────────────────────────────────────────────────────────
+
+function TicketTitle({ t }) {
+  const high = ["HIGH", "URGENT"].includes(String(t.priority).toUpperCase());
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-2">
+        <span className="truncate font-medium text-foreground">{t.category}</span>
+        {high && (
+          <span className="shrink-0 rounded-md bg-rose-50 px-1.5 py-px text-[10px] font-semibold tracking-wide text-rose-700 uppercase ring-1 ring-rose-600/15 ring-inset">
+            High
+          </span>
+        )}
+      </div>
+      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+        <span className="font-mono">{t.ticket_id || `#${t.id}`}</span>
+        {t.description ? ` · ${t.description}` : ""}
+      </p>
+    </div>
+  );
+}
+
+function TicketsEmpty() {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <Inbox className="size-5" aria-hidden="true" />
+      </span>
+      <p className="mt-4 text-sm font-medium text-foreground">No tickets yet</p>
+      <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+        When a resident raises a complaint, it will show up here.
+      </p>
+    </div>
+  );
+}
+
+function TicketsSkeleton() {
+  return (
+    <div className="divide-y">
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-6 py-3.5">
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+          <Skeleton className="h-5 w-20 rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RecentTickets({ tickets, loading }) {
+  return (
+    <Card className="gap-0 overflow-hidden py-0 @5xl/page:col-span-2">
+      <CardHeader className="border-b py-5">
+        <CardTitle className="text-base">Recent tickets</CardTitle>
+        <CardDescription>The latest requests from your residents</CardDescription>
+        <CardAction>
+          <Button variant="ghost" size="sm" asChild className="text-brand-navy hover:text-brand-navy">
+            <Link to="/secretary/tickets">
+              View all
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        </CardAction>
+      </CardHeader>
+
+      <CardContent className="@container/tickets px-0">
+        {loading ? (
+          <TicketsSkeleton />
+        ) : tickets.length === 0 ? (
+          <TicketsEmpty />
+        ) : (
+          <>
+            {/* wide card: table */}
+            <div className="hidden @xl/tickets:block">
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow className="bg-muted/50 hover:bg-muted/50">
+                    <TableHead className="w-[42%] pl-6 text-xs font-medium text-muted-foreground">Ticket</TableHead>
+                    <TableHead className="text-xs font-medium text-muted-foreground">Raised by</TableHead>
+                    <TableHead className="hidden text-xs font-medium text-muted-foreground @3xl/tickets:table-cell">Vendor</TableHead>
+                    <TableHead className="w-32 text-xs font-medium text-muted-foreground">Status</TableHead>
+                    <TableHead className="w-20 pr-6 text-right text-xs font-medium text-muted-foreground">Date</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {tickets.map((t) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="py-3 pl-6"><TicketTitle t={t} /></TableCell>
+                      <TableCell className="truncate text-sm text-foreground/80">{t.raised_by_name || "—"}</TableCell>
+                      <TableCell className="hidden truncate text-sm @3xl/tickets:table-cell">
+                        {t.vendor_name
+                          ? <span className="text-foreground/80">{t.vendor_name}</span>
+                          : <span className="text-muted-foreground italic">Unassigned</span>}
+                      </TableCell>
+                      <TableCell><TicketStatusBadge status={t.status} /></TableCell>
+                      <TableCell className="pr-6 text-right text-xs text-muted-foreground tabular-nums">
+                        {formatDayMonth(t.created_at)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* narrow card: stacked list */}
+            <ul className="divide-y @xl/tickets:hidden">
+              {tickets.map((t) => (
+                <li key={t.id} className="flex items-start gap-3 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <TicketTitle t={t} />
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t.raised_by_name || "Unknown"} · {formatDayMonth(t.created_at)}
+                    </p>
+                  </div>
+                  <TicketStatusBadge status={t.status} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── Quick actions ───────────────────────────────────────────────────────────
+
+function QuickActions() {
+  const navigate = useNavigate();
+
+  return (
+    <div className="grid items-start gap-6 @2xl/page:grid-cols-2 @5xl/page:grid-cols-1">
+      <section className="rounded-xl border border-rose-200 bg-gradient-to-br from-rose-50 to-white p-5 shadow-xs">
+        <div className="mb-4 flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white shadow-sm shadow-rose-600/30">
+            <Siren className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-semibold text-rose-950">Emergency alert</h2>
+            <p className="mt-0.5 text-sm text-rose-900/70">Notify every resident at once. Fire, water, lift or security.</p>
+          </div>
+        </div>
+        <Button variant="destructive" className="w-full" onClick={() => navigate("/secretary/broadcast")}>
+          Compose emergency alert
+        </Button>
+      </section>
+
+      <Card className="gap-0 py-0">
+        <CardHeader className="py-5">
+          <CardTitle className="text-base">Quick actions</CardTitle>
+        </CardHeader>
+        <CardContent className="px-2 pb-2">
+          <ul className="flex flex-col">
+            {QUICK_ACTIONS.map(({ label, description, icon: Icon, path }) => (
+              <li key={label}>
+                <button
+                  type="button"
+                  onClick={() => navigate(path)}
+                  className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-navy/8 text-brand-navy transition-colors group-hover:bg-brand-navy group-hover:text-brand-yellow">
+                    <Icon className="size-[18px]" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">{label}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <ChevronRight className="size-4 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function SecretaryDashboard({ societyName }) {
   const navigate = useNavigate();
@@ -27,82 +304,60 @@ export function SecretaryDashboard({ societyName }) {
     { pollMs: 30_000 },
   );
 
+  // The hook reports loading on every 30s poll. Only skeleton the first load,
+  // so the page doesn't flash on each refresh.
+  const firstLoad = loading && !stats;
+  const r = stats?.residents;
+  const t = stats?.tickets;
+
   return (
-    <div className="sec-page">
-      <PageHeader
-        title={societyName || "My Society"}
-        subtitle="Secretary portal — manage residents and track service tickets"
-      />
+    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <Hero societyName={societyName} stats={stats} loading={loading} />
 
       <ErrorBanner message={error} onRetry={reload} />
 
-      {loading ? (
-        <Spinner label="Loading dashboard…" />
-      ) : (
-        <>
-          {/* Stats row */}
-          <div className="sec-stats-grid">
-            <PortalStatCard icon="Group"      iconBg={BRAND.blue}   value={stats?.residents?.total}    label="Total Residents" />
-            <PortalStatCard icon="Home"       iconBg={BRAND.green}  value={stats?.units?.total}        label="Total Units" />
-            <PortalStatCard icon="Ticket"     iconBg={BRAND.amber}  value={stats?.tickets?.open}       label="Open Tickets" />
-            <PortalStatCard icon="Processing" iconBg={BRAND.indigo} value={stats?.tickets?.inProgress} label="In Progress" />
-          </div>
+      <section aria-label="Society at a glance" className="grid grid-cols-2 gap-3 @lg/page:gap-4 @4xl/page:grid-cols-4">
+        <StatCard
+          icon={Users}
+          tone="navy"
+          label="Residents"
+          value={r?.total}
+          hint={r?.pendingInvites ? `${plural(r.pendingInvites, "invite", "invites")} pending` : "Everyone invited has joined"}
+          loading={firstLoad}
+          onClick={() => navigate("/secretary/residents")}
+        />
+        <StatCard
+          icon={House}
+          tone="sky"
+          label="Units"
+          value={stats?.units?.total}
+          hint="Registered in your society"
+          loading={firstLoad}
+        />
+        <StatCard
+          icon={Inbox}
+          tone="amber"
+          label="Open tickets"
+          value={t?.open}
+          hint={t?.open ? "Waiting to be assigned" : "Nothing waiting"}
+          loading={firstLoad}
+          onClick={() => navigate("/secretary/tickets")}
+        />
+        <StatCard
+          icon={t?.resolved ? CircleCheck : LoaderCircle}
+          tone={t?.resolved ? "emerald" : "violet"}
+          label="In progress"
+          value={t?.inProgress}
+          hint={t?.resolved ? `${t.resolved} resolved, ready for you to close` : "Being handled by vendors"}
+          loading={firstLoad}
+          onClick={() => navigate("/secretary/tickets")}
+        />
+      </section>
 
-          {/* Recent tickets */}
-          <div className="sec-card">
-            <div className="sec-card-header">
-              <Text styles={T.sectionHeader}>Recent Tickets</Text>
-              <Link to="/secretary/tickets" className="sec-nav-link">View all →</Link>
-            </div>
-
-            {tickets.length === 0 ? (
-              <div className="sec-empty">No tickets yet for your society.</div>
-            ) : (
-              <div className="sec-table-scroll">
-                <table className="sec-table">
-                  <thead>
-                    <tr>
-                      {["Ticket ID", "Category", "Status", "Priority", "Raised by", "Date"].map((h) => (
-                        <th key={h}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tickets.map((t) => (
-                      <tr key={t.id}>
-                        <td className="sec-td--primary">{t.ticket_id || `#${t.id}`}</td>
-                        <td className="sec-td--secondary">{t.category}</td>
-                        <td><StatusBadge status={t.status} /></td>
-                        <td className="sec-td--caption">{t.priority}</td>
-                        <td className="sec-td--secondary">{t.raised_by_name || "—"}</td>
-                        <td className="sec-td--caption">{formatDayMonth(t.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Quick actions */}
-          <div className="sec-action-row">
-            {QUICK_ACTIONS.map(({ label, icon, path, emergency }) => (
-              emergency ? (
-                <button key={path + label} className="sec-emergency-btn" onClick={() => navigate(path)}>
-                  🚨 {label}
-                </button>
-              ) : (
-                <DefaultButton
-                  key={path + label}
-                  text={label}
-                  iconProps={{ iconName: icon }}
-                  onClick={() => navigate(path)}
-                />
-              )
-            ))}
-          </div>
-        </>
-      )}
+      <div className="grid items-start gap-6 @5xl/page:grid-cols-3">
+        <RecentTickets tickets={tickets} loading={firstLoad} />
+        <QuickActions />
+      </div>
     </div>
   );
 }

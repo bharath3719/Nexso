@@ -15,13 +15,16 @@ const GuideDrawer = React.lazy(() =>
   import("./GuideDrawer.jsx").then((m) => ({ default: m.GuideDrawer })),
 );
 
-export function GuideLauncher({ role }) {
+// className replaces the default white-on-blue header styling. The new AppShell
+// passes TOPBAR_BUTTON_CLASS so the launcher matches its light top bar.
+export function GuideLauncher({ role, className = "guide-launch" }) {
   const [open, setOpen] = React.useState(false);
 
   return (
     <>
       <button
-        className="guide-launch"
+        type="button"
+        className={className}
         onClick={() => setOpen(true)}
         title="How this portal works"
         aria-label="Open the guide"

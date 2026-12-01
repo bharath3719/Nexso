@@ -658,6 +658,7 @@ export default function App() {
       <ThemeProvider theme={shellTheme}>
         <SecretaryLayout
           societyName={session.societyName}
+          username={session.username}
           onLogout={handleLogout}
         >
           <Routes>
