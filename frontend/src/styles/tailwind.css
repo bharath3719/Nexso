@@ -42,6 +42,7 @@
 @source "../pages/secretary/SecretaryMaintenance.jsx";
 @source "../pages/secretary/SecretaryExpenses.jsx";
 @source "../components/maintenance";
+@source "../components/guide/GuideDrawer.jsx";
 
 @custom-variant dark (&:is(.dark *));
 

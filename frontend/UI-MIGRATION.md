@@ -1,6 +1,6 @@
 # UI migration: Fluent UI → Tailwind CSS + shadcn/ui
 
-**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 done except the Guide drawer (every secretary page is on the new system)
+**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 done (every secretary page and the shared Guide drawer are on the new system)
 
 ## Why
 
@@ -161,7 +161,7 @@ between a fixed header and footer.
 - [x] Maintenance + `components/maintenance/*` (incl. `UpiSetupModal`): tabs, `MonthPicker`, dues table, close / reopen dialogs, reject-reason dialog instead of `window.prompt`
 - [x] Finances (`SecretaryExpenses`): tabs, ledger tables, expense / income dialogs with `DatePicker`
 - [x] Profile
-- [ ] Guide drawer (`GuideDrawer.jsx`, shared by every portal)
+- [x] Guide drawer (`GuideDrawer.jsx`, shared by every portal): `Dialog` with a contents rail (a horizontal strip below `md`), search, `Alert` callouts, `Table`s, status pills in `TicketStatusBadge` hues, FAQ as styled `<details>`. Section icons are lucide names, resolved through `SECTION_ICONS`. `Guide.css` is down to the launcher button the Fluent headers still use
 - [x] Delete `SecretaryLayout.css` (no `sec-*` class left)
 - [ ] `Maintenance.css`: the admin page still uses `.maint-controls`, and its `@media print` rule isolates the invoice preview. Move the print rule into `tailwind.css` and delete the rest when admin Maintenance migrates
 
@@ -170,11 +170,11 @@ between a fixed header and footer.
 - [ ] Dashboard, Announcements, Billing, Complaints, Events, Polls, Profile, Visitor passes (8 pages, ~1,650 lines)
 
 ### Phase 3: vendor portal
-- [ ] `VendorLayout` → `AppShell` (keep the notification badge: `SidebarMenuBadge`)
+- [ ] `VendorLayout` → `AppShell` (keep the notification badge: `SidebarMenuBadge`; pass `TOPBAR_BUTTON_CLASS` to `GuideLauncher`)
 - [ ] Dashboard, Tickets, Profile (~700 lines)
 
 ### Phase 4: admin (NEXSO_ADMIN)
-- [ ] `Layout.jsx` → `AppShell`
+- [ ] `Layout.jsx` → `AppShell`. With `VendorLayout` done too, nothing uses the default `guide-launch` class: delete `Guide.css` and its import in `GuideLauncher.jsx`
 - [ ] Dashboard, Users, Payments, Complaints, Maintenance, Vendors (+ `VendorDetail`, `VendorDocuments`). Admin Maintenance already renders the migrated `MaintenanceShared` pieces and `UpiSetupModal`; what's left there is its own page frame and society `Dropdown`. Then drop the event-shaped `onChange` shims in `MonthInput` / `StatusFilterSelect`
 - [ ] `TicketsTable`, `UsersTable` (`DetailsList` → TanStack Table)
 - [ ] Onboarding list, onboarding wizard (`OnboardingNew`, 1,725 lines), `SocietyDetail` (1,113) + modals, `Society3DView`

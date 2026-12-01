@@ -20,10 +20,14 @@
  *   { type: "bullets", items: ["…"] }               bullet list
  *   { type: "note",    tone, title, text }          callout (info|tip|warn|danger|success)
  *   { type: "table",   head: [...], rows: [[...]] } comparison table
- *   { type: "chips",   items: [{ label, tone, d }] }status reference
+ *   { type: "chips",   items: [{ label, tone, d }] }status reference (amber|blue|violet|green|red|slate)
  *   { type: "faq",     items: [{ q, a }] }          question / answer
  *
- * Inline markup inside any text: **bold** and `code`.
+ * Inline markup inside any text: **bold**, *italic* (used for on-screen
+ * labels and messages) and `code`.
+ *
+ * A section's `icon` is a lucide-react icon name. Only the ones listed in
+ * SECTION_ICONS in GuideDrawer.jsx render; add a new one there first.
  */
 
 // ── Shared blocks ─────────────────────────────────────────────────────────────
@@ -40,12 +44,14 @@ const PORTAL_TABLE = {
   ],
 };
 
+// Tones match the ticket badges every portal shows (STATUS_COLORS in
+// components/tickets/TicketShared.jsx, TicketStatusBadge in the new system).
 const TICKET_STATUS_CHIPS = {
   type: "chips",
   items: [
-    { label: "OPEN",        tone: "amber",  d: "Raised by a resident, nobody assigned yet" },
-    { label: "ASSIGNED",    tone: "blue",   d: "A vendor has been given the job but hasn't started" },
-    { label: "IN_PROGRESS", tone: "violet", d: "The vendor has started work" },
+    { label: "OPEN",        tone: "red",    d: "Raised by a resident, nobody assigned yet" },
+    { label: "ASSIGNED",    tone: "amber",  d: "A vendor has been given the job but hasn't started" },
+    { label: "IN_PROGRESS", tone: "blue",   d: "The vendor has started work" },
     { label: "RESOLVED",    tone: "green",  d: "The vendor says the job is done" },
     { label: "CLOSED",      tone: "slate",  d: "Signed off — the final state" },
   ],
@@ -62,7 +68,7 @@ const SECRETARY_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
@@ -101,7 +107,7 @@ const SECRETARY_GUIDE = {
     {
       id: "cycle",
       title: "The monthly cycle",
-      icon: "Sync",
+      icon: "CalendarSync",
       blocks: [
         {
           type: "p",
@@ -193,7 +199,7 @@ const SECRETARY_GUIDE = {
     {
       id: "expense-sheet",
       title: "Step 1 — The expense sheet",
-      icon: "Documentation",
+      icon: "FileSpreadsheet",
       blocks: [
         { type: "where", path: ["Maintenance", "Expense Sheet tab"] },
         {
@@ -238,7 +244,7 @@ const SECRETARY_GUIDE = {
     {
       id: "generate",
       title: "Step 2 — Generating bills",
-      icon: "Refresh",
+      icon: "ReceiptText",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Generate Dues"] },
         {
@@ -280,7 +286,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reminders",
       title: "Step 3 — Reminders",
-      icon: "Send",
+      icon: "BellRing",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Send Reminders"] },
         {
@@ -331,7 +337,7 @@ const SECRETARY_GUIDE = {
     {
       id: "mark-paid",
       title: "Step 4 — Recording payments",
-      icon: "PaymentCard",
+      icon: "HandCoins",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Action column"] },
         {
@@ -438,7 +444,7 @@ const SECRETARY_GUIDE = {
     {
       id: "arrears",
       title: "Overdue, arrears and interest",
-      icon: "Warning",
+      icon: "TriangleAlert",
       blocks: [
         {
           type: "p",
@@ -468,7 +474,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reports",
       title: "Reports & PDFs",
-      icon: "PDF",
+      icon: "FileText",
       blocks: [
         {
           type: "table",
@@ -492,7 +498,7 @@ const SECRETARY_GUIDE = {
     {
       id: "residents",
       title: "Residents",
-      icon: "Group",
+      icon: "Users",
       blocks: [
         { type: "where", path: ["Residents"] },
         {
@@ -575,7 +581,7 @@ const SECRETARY_GUIDE = {
     {
       id: "finances",
       title: "Finances vs the Expense Sheet",
-      icon: "Money",
+      icon: "Wallet",
       blocks: [
         {
           type: "p",
@@ -607,7 +613,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         { type: "p", text: "**Maintenance due statuses**" },
         {
@@ -636,7 +642,7 @@ const SECRETARY_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",
@@ -691,7 +697,7 @@ const VENDOR_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
@@ -718,7 +724,7 @@ const VENDOR_GUIDE = {
     {
       id: "login",
       title: "Signing in",
-      icon: "Signin",
+      icon: "LogIn",
       blocks: [
         {
           type: "p",
@@ -738,7 +744,7 @@ const VENDOR_GUIDE = {
     {
       id: "verification",
       title: "Verification status",
-      icon: "Certificate",
+      icon: "BadgeCheck",
       blocks: [
         {
           type: "p",
@@ -788,7 +794,7 @@ const VENDOR_GUIDE = {
     {
       id: "working",
       title: "Working a ticket",
-      icon: "Build",
+      icon: "Wrench",
       blocks: [
         { type: "where", path: ["My Tickets", "click any row"] },
         {
@@ -829,7 +835,7 @@ const VENDOR_GUIDE = {
     {
       id: "resident-view",
       title: "What the resident is told",
-      icon: "Message",
+      icon: "MessageSquareText",
       blocks: [
         {
           type: "p",
@@ -856,7 +862,7 @@ const VENDOR_GUIDE = {
     {
       id: "priority",
       title: "Priority",
-      icon: "Warning",
+      icon: "Flag",
       blocks: [
         {
           type: "chips",
@@ -878,7 +884,7 @@ const VENDOR_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         TICKET_STATUS_CHIPS,
         {
@@ -897,7 +903,7 @@ const VENDOR_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",
@@ -944,7 +950,7 @@ const ADMIN_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
@@ -976,7 +982,7 @@ const ADMIN_GUIDE = {
     {
       id: "onboarding",
       title: "Onboarding a society",
-      icon: "Add",
+      icon: "Building2",
       blocks: [
         { type: "where", path: ["Onboarding", "New Society"] },
         {
@@ -1057,7 +1063,7 @@ const ADMIN_GUIDE = {
     {
       id: "vendors",
       title: "Vendors and verification",
-      icon: "Shop",
+      icon: "Store",
       blocks: [
         { type: "where", path: ["Vendors"] },
         {
@@ -1112,7 +1118,7 @@ const ADMIN_GUIDE = {
     {
       id: "maintenance",
       title: "Maintenance across societies",
-      icon: "Money",
+      icon: "ReceiptIndianRupee",
       blocks: [
         { type: "where", path: ["Maintenance"] },
         {
@@ -1145,7 +1151,7 @@ const ADMIN_GUIDE = {
     {
       id: "payment-rails",
       title: "Payment rails",
-      icon: "PaymentCard",
+      icon: "CreditCard",
       blocks: [
         {
           type: "p",
@@ -1220,7 +1226,7 @@ const ADMIN_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         { type: "p", text: "**Tickets**" },
         TICKET_STATUS_CHIPS,
@@ -1251,7 +1257,7 @@ const ADMIN_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",

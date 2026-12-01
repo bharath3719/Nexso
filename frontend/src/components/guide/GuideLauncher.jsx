@@ -5,45 +5,45 @@
  * state so each layout only has to drop in <GuideLauncher role="…" />.
  *
  * The drawer itself is loaded lazily — the guide content is sizeable and most
- * sessions never open it.
+ * sessions never open it. Once opened it stays mounted, so the dialog can play
+ * its exit animation and reopens on the section the reader left.
  */
 
 import React from "react";
+import { CircleHelp } from "lucide-react";
+// Only the launcher's own `guide-launch` styling, for the Fluent headers.
 import "../../styles/Guide.css";
 
 const GuideDrawer = React.lazy(() =>
   import("./GuideDrawer.jsx").then((m) => ({ default: m.GuideDrawer })),
 );
 
-// className replaces the default white-on-blue header styling. The new AppShell
-// passes TOPBAR_BUTTON_CLASS so the launcher matches its light top bar.
+// className replaces the default white-on-blue header styling, which the Fluent
+// admin and vendor headers still use. The new AppShell passes
+// TOPBAR_BUTTON_CLASS so the launcher matches its light top bar.
 export function GuideLauncher({ role, className = "guide-launch" }) {
-  const [open, setOpen] = React.useState(false);
+  const [open,    setOpen]    = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
+  const buttonRef = React.useRef(null);
 
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         className={className}
-        onClick={() => setOpen(true)}
+        onClick={() => { setMounted(true); setOpen(true); }}
         title="How this portal works"
         aria-label="Open the guide"
+        aria-haspopup="dialog"
       >
-        <svg
-          width="16" height="16" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
+        <CircleHelp size={16} aria-hidden="true" />
         <span className="guide-launch__label">Guide</span>
       </button>
 
-      {open && (
+      {mounted && (
         <React.Suspense fallback={null}>
-          <GuideDrawer role={role} onClose={() => setOpen(false)} />
+          <GuideDrawer role={role} open={open} onOpenChange={setOpen} returnFocusRef={buttonRef} />
         </React.Suspense>
       )}
     </>

@@ -121,6 +121,10 @@ const NAV_ITEM_CLASS = cn(
   "data-[active=true]:bg-brand-navy data-[active=true]:text-white data-[active=true]:shadow-sm",
   "data-[active=true]:hover:bg-brand-navy data-[active=true]:hover:text-white",
   "data-[active=true]:[&>svg]:text-brand-yellow",
+  // Collapsed, the 18px icon is wider than the button's 16px content box and the
+  // (zero-width) label still takes the gap, so the icon drifts right. Centre it;
+  // the label stays rendered so the link keeps its accessible name.
+  "group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0",
 );
 
 function NavGroups({ navGroups, activeItem }) {
@@ -251,7 +255,9 @@ export function AppShell({ navGroups, rootPath, context, user, profilePath, onLo
           <BrandLogo to={rootPath} />
           {context && <ContextCard {...context} />}
         </SidebarHeader>
-        <SidebarContent className="px-1">
+        {/* px-1 lines nav text up with the header when expanded; collapsed, it
+            would push the 2rem buttons off the 3rem rail's centre line. */}
+        <SidebarContent className="px-1 group-data-[collapsible=icon]:px-0">
           <NavGroups navGroups={navGroups} activeItem={activeItem} />
         </SidebarContent>
         <SidebarFooter className="border-t border-sidebar-border p-2">
