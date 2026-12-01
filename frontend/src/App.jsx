@@ -619,6 +619,8 @@ export default function App() {
           <ResidentLayout
             unitNumber={session.unitNumber}
             societyName={session.societyName}
+            residentName={session.residentName}
+            isFirstSetup
             onLogout={handleLogout}
           >
             <ResidentProfile isFirstSetup onComplete={handleProfileComplete} />
@@ -632,6 +634,7 @@ export default function App() {
         <ResidentLayout
           unitNumber={session.unitNumber}
           societyName={session.societyName}
+          residentName={session.residentName}
           onLogout={handleLogout}
         >
           <Routes>

@@ -6,10 +6,7 @@
  */
 
 import * as React from "react";
-import {
-  CalendarDays, FileText, LoaderCircle, Megaphone, Pin, Plus, Siren, Trash2, Wrench,
-} from "lucide-react";
-import { cn } from "cn";
+import { LoaderCircle, Megaphone, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,9 +15,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  ANNOUNCEMENT_CATEGORIES, AnnouncementCard, AnnouncementListSkeleton,
+} from "@/components/blocks/AnnouncementCard";
 import { useConfirm } from "@/components/blocks/ConfirmDialog";
 import { EmptyState } from "@/components/blocks/EmptyState";
 import { Field, FormError } from "@/components/blocks/Field";
@@ -28,88 +27,26 @@ import { PageHeader } from "@/components/blocks/PageHeader";
 import { SimpleSelect } from "@/components/blocks/SimpleSelect";
 import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
 import { api } from "@/services/api";
-import { formatDateShort } from "@/utils/formatDate";
 
-const CATEGORIES = {
-  GENERAL:     { label: "General",     icon: Megaphone,    tile: "bg-sky-50 text-sky-700" },
-  MAINTENANCE: { label: "Maintenance", icon: Wrench,       tile: "bg-amber-50 text-amber-700" },
-  NOTICE:      { label: "Notice",      icon: FileText,     tile: "bg-violet-50 text-violet-700" },
-  EVENT:       { label: "Event",       icon: CalendarDays, tile: "bg-emerald-50 text-emerald-700" },
-  EMERGENCY:   { label: "Emergency",   icon: Siren,        tile: "bg-rose-50 text-rose-700" },
-};
-const CATEGORY_OPTIONS = Object.entries(CATEGORIES).map(([value, c]) => ({ value, label: c.label }));
+const CATEGORY_OPTIONS = Object.entries(ANNOUNCEMENT_CATEGORIES).map(([value, c]) => ({ value, label: c.label }));
 
 const makeEmptyForm = () => ({ title: "", body: "", category: "GENERAL", priority: "NORMAL", pinned: false });
 
 // ── Announcement card ───────────────────────────────────────────────────────
 
-function AnnouncementCard({ ann, onDelete, deleting }) {
-  const cat = CATEGORIES[ann.category] || CATEGORIES.GENERAL;
-  const Icon = cat.icon;
-  const urgent = ann.priority === "URGENT";
+function DeleteButton({ ann, onDelete, deleting }) {
   const busy = deleting === ann.id;
-
   return (
-    <Card className={cn("gap-0 p-4 sm:p-5", urgent && "border-rose-200")}>
-      <div className="flex gap-4">
-        <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", cat.tile)} aria-hidden="true">
-          <Icon className="size-5" />
-        </span>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base leading-snug font-semibold text-foreground">{ann.title}</h3>
-                {urgent && (
-                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-rose-600/20 ring-inset">
-                    Urgent
-                  </span>
-                )}
-                {ann.pinned && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-brand-navy/5 px-2 py-0.5 text-xs font-medium text-brand-navy">
-                    <Pin className="size-3" aria-hidden="true" />
-                    Pinned
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {cat.label} · {formatDateShort(ann.created_at)}
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="-mt-1 -mr-2 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => onDelete(ann)}
-              disabled={busy}
-              aria-label={`Delete ${ann.title}`}
-            >
-              {busy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
-            </Button>
-          </div>
-
-          <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-foreground/80">{ann.body}</p>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div className="flex flex-col gap-3">
-      {Array.from({ length: 4 }, (_, i) => (
-        <Card key={i} className="flex-row gap-4 p-5">
-          <Skeleton className="size-10 rounded-lg" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-56" />
-            <Skeleton className="h-3 w-32" />
-            <Skeleton className="h-3 w-full" />
-          </div>
-        </Card>
-      ))}
-    </div>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="-mt-1 -mr-2 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+      onClick={() => onDelete(ann)}
+      disabled={busy}
+      aria-label={`Delete ${ann.title}`}
+    >
+      {busy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+    </Button>
   );
 }
 
@@ -287,7 +224,7 @@ export function SecretaryAnnouncements() {
       <ErrorBanner message={error} onRetry={load} />
 
       {loading && announcements.length === 0 ? (
-        <ListSkeleton />
+        <AnnouncementListSkeleton />
       ) : announcements.length === 0 ? (
         <Card className="py-0">
           <EmptyState icon={Megaphone} title="No announcements yet" action={newButton}>
@@ -300,7 +237,11 @@ export function SecretaryAnnouncements() {
             {announcements.length} published
           </p>
           {announcements.map((a) => (
-            <AnnouncementCard key={a.id} ann={a} onDelete={handleDelete} deleting={deleting} />
+            <AnnouncementCard
+              key={a.id}
+              ann={a}
+              action={<DeleteButton ann={a} onDelete={handleDelete} deleting={deleting} />}
+            />
           ))}
         </div>
       )}

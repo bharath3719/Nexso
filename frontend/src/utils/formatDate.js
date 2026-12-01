@@ -34,3 +34,11 @@ export function formatDateTime(value) {
 export function formatINR(n) {
   return `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+// 2500 → "₹2,500"; 2512.5 → "₹2,512.50". For stat tiles, where the paise of a
+// round amount would only push the number wider than its tile.
+export function formatRupees(n) {
+  const v = Number(n || 0);
+  const digits = Number.isInteger(v) ? 0 : 2;
+  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}

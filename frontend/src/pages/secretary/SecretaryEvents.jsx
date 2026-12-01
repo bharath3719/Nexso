@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { CalendarDays, Clock, LoaderCircle, MapPin, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -20,32 +20,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/blocks/ConfirmDialog";
 import { DateTimePicker, nowLocalDateTime } from "@/components/blocks/DatePicker";
 import { EmptyState } from "@/components/blocks/EmptyState";
+import { EventDateTile, EventWhenWhere, isPastEvent as isPast } from "@/components/blocks/EventParts";
 import { Field, FormError } from "@/components/blocks/Field";
 import { PageHeader } from "@/components/blocks/PageHeader";
 import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
 import { api } from "@/services/api";
 
-const isPast = (iso) => new Date(iso) < new Date();
-
 // ── Event card ──────────────────────────────────────────────────────────────
-
-function DateTile({ iso, muted }) {
-  const d = new Date(iso);
-  return (
-    <div
-      className={cn(
-        "flex w-14 shrink-0 flex-col items-center rounded-lg py-2 leading-none",
-        muted ? "bg-muted text-muted-foreground" : "bg-brand-navy text-white",
-      )}
-      aria-hidden="true"
-    >
-      <span className={cn("text-[11px] font-semibold uppercase tracking-wide", !muted && "text-brand-yellow")}>
-        {d.toLocaleDateString("en-IN", { month: "short" })}
-      </span>
-      <span className="mt-1 text-xl font-bold tabular-nums">{d.getDate()}</span>
-    </div>
-  );
-}
 
 const RSVP = [
   { key: "rsvp_yes",   label: "Going",     cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
@@ -55,13 +36,12 @@ const RSVP = [
 
 function EventCard({ event, onDelete, deleting }) {
   const past = isPast(event.event_date);
-  const when = new Date(event.event_date);
   const busy = deleting === event.id;
 
   return (
     <Card className={cn("gap-0 p-4 sm:p-5", past && "bg-card/70")}>
       <div className="flex gap-4">
-        <DateTile iso={event.event_date} muted={past} />
+        <EventDateTile iso={event.event_date} muted={past} />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
@@ -80,20 +60,7 @@ function EventCard({ event, onDelete, deleting }) {
             </Button>
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <Clock className="size-3.5" aria-hidden="true" />
-              {when.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-              {" · "}
-              {when.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })}
-            </span>
-            {event.location && (
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{event.location}</span>
-              </span>
-            )}
-          </div>
+          <EventWhenWhere iso={event.event_date} location={event.location} className="mt-1" />
 
           {event.description && (
             <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-foreground/80">{event.description}</p>

@@ -43,6 +43,8 @@
 @source "../pages/secretary/SecretaryExpenses.jsx";
 @source "../components/maintenance";
 @source "../components/guide/GuideDrawer.jsx";
+@source "../components/layout/ResidentLayout.jsx";
+@source "../pages/resident";
 
 @custom-variant dark (&:is(.dark *));
 

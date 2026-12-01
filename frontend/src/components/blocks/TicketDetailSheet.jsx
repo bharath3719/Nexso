@@ -34,7 +34,12 @@ function waitingOn(t) {
   }
 }
 
-function Lifecycle({ t }) {
+/**
+ * The five-step OPEN → CLOSED stepper. `describe(t)` supplies the line under the
+ * current step; it defaults to the secretary's wording above. The resident
+ * portal passes its own (ResidentComplaints.jsx).
+ */
+export function TicketLifecycle({ t, describe = waitingOn }) {
   const current = LIFECYCLE.indexOf(t.status);
 
   return (
@@ -67,7 +72,7 @@ function Lifecycle({ t }) {
                 {isCurrent && <span className="sr-only"> (current step)</span>}
               </p>
               {(isCurrent || (last && t.status === "CLOSED")) && (
-                <p className="mt-0.5 text-sm text-muted-foreground">{waitingOn(t)}</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">{describe(t)}</p>
               )}
             </div>
           </li>
@@ -124,7 +129,7 @@ export function TicketDetailSheet({ ticket: t, open, onOpenChange }) {
 
               <section>
                 <h3 className="mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Progress</h3>
-                <Lifecycle t={t} />
+                <TicketLifecycle t={t} />
               </section>
 
               <Separator />

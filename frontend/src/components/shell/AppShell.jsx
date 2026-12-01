@@ -20,6 +20,8 @@
  *   profilePath  optional; adds "My profile" to the footer menu
  *   onLogout   adds "Sign out" to the footer menu
  *   actions    ReactNode rendered at the right of the top bar
+ *   pageTitle  optional; overrides the top-bar title taken from the active nav
+ *              item (e.g. a gate screen shown whatever the URL is)
  */
 
 import * as React from "react";
@@ -244,7 +246,7 @@ function TopBar({ contextTitle, pageTitle, actions }) {
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
-export function AppShell({ navGroups, rootPath, context, user, profilePath, onLogout, actions, children }) {
+export function AppShell({ navGroups, rootPath, context, user, profilePath, onLogout, actions, pageTitle, children }) {
   const [defaultOpen] = React.useState(readSidebarCookie);
   const activeItem = useActiveItem(navGroups, rootPath);
 
@@ -267,7 +269,7 @@ export function AppShell({ navGroups, rootPath, context, user, profilePath, onLo
       </Sidebar>
 
       <SidebarInset className="min-w-0">
-        <TopBar contextTitle={context?.title} pageTitle={activeItem?.title ?? ""} actions={actions} />
+        <TopBar contextTitle={context?.title} pageTitle={pageTitle ?? activeItem?.title ?? ""} actions={actions} />
         <div className="flex-1 p-4 md:p-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>

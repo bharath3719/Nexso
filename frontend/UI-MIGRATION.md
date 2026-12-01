@@ -1,6 +1,6 @@
 # UI migration: Fluent UI → Tailwind CSS + shadcn/ui
 
-**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phase 1 done (every secretary page and the shared Guide drawer are on the new system)
+**Branch:** `feature/ui-modernize` · **Started:** 2026-12-01 · **Status:** Phases 1–2 done (the secretary and resident portals and the shared Guide drawer are on the new system)
 
 ## Why
 
@@ -83,7 +83,7 @@ system from changing any unmigrated screen.
 |---|---|
 | `src/components/ui/` | shadcn primitives. Generated, with patches marked `// Nexso:` |
 | `src/components/shell/` | `AppShell`: sidebar, top bar, account menu, shared by all portals |
-| `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `EmptyState`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet`, and the form blocks below |
+| `src/components/blocks/` | app-level building blocks: `PageHeader`, `StatCard`, `EmptyState`, `TicketStatusBadge`, `TicketTitle` (+ `TicketRowButton`, `ticketAge`), `TicketDetailSheet` (+ `TicketLifecycle`, which takes a `describe` function so each portal words the current step its own way), `AnnouncementCard`, `EventParts` (date tile, when / where line), and the form blocks below |
 | `src/components/maintenance/` | migrated in place. `MaintenanceShared` keeps its old exports and props because the Fluent admin Maintenance page still imports it; each UI piece has its own `nx-ui` root |
 | `src/hooks/useDashboardData.js` | moved out of the Fluent `DashboardShared.jsx`, which re-exports it |
 
@@ -165,9 +165,17 @@ between a fixed header and footer.
 - [x] Delete `SecretaryLayout.css` (no `sec-*` class left)
 - [ ] `Maintenance.css`: the admin page still uses `.maint-controls`, and its `@media print` rule isolates the invoice preview. Move the print rule into `tailwind.css` and delete the rest when admin Maintenance migrates
 
-### Phase 2: resident portal
-- [ ] `ResidentLayout` → `AppShell`
-- [ ] Dashboard, Announcements, Billing, Complaints, Events, Polls, Profile, Visitor passes (8 pages, ~1,650 lines)
+### Phase 2: resident portal ✅
+- [x] `ResidentLayout` → `AppShell`. Nav in two groups (My home, Community); profile from the account menu. During the first-login profile gate (`isFirstSetup`) the nav is hidden and the top bar says "Complete your profile", since App.jsx renders only that form whatever the URL. `AppShell` gained a `pageTitle` override for this. The resident portal still has no Guide (`guideContent.js` has no `RESIDENT` entry)
+- [x] Dashboard: navy hero with a dues / complaints summary and a context CTA (Pay dues when something is owed, else Create visitor pass), KPI tiles, notices card, quick actions
+- [x] Announcements: the secretary's card, extracted to `blocks/AnnouncementCard` and shared (read-only here)
+- [x] Billing: KPI tiles, Pending / History tabs, dues table / list by width, Pay now + Bill / Receipt PDF, toast via `MaintenanceShared`
+- [x] Complaints: Open / Resolved sections, raise dialog (category select, Urgent switch), tracking sheet that opens instantly from the list row and loads the activity log behind it
+- [x] Events: RSVP as a three-way toggle with live counts; past events show totals and the resident's answer
+- [x] Polls: vote is pick-then-submit (radio list + Submit vote) instead of a single click, because a vote can't be changed from the UI afterwards
+- [x] Profile: section cards, `SimpleSelect` for contact / flat type / vehicle type, vehicle rows
+- [x] Visitor passes: Active / Past sections, create dialog with two `DateTimePicker`s, share dialog, revoke via `useConfirm`
+- [x] Delete `ResidentLayout.css` (no `res-*` / `ann-*` class left)
 
 ### Phase 3: vendor portal
 - [ ] `VendorLayout` → `AppShell` (keep the notification badge: `SidebarMenuBadge`; pass `TOPBAR_BUTTON_CLASS` to `GuideLauncher`)
