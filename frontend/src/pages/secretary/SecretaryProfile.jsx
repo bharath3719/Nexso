@@ -152,7 +152,7 @@ export function SecretaryProfile({ onLogout }) {
 
   if (loading) {
     return (
-      <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
         <PageHeader title="My profile" description="Society details, payment settings and your account." />
         {Array.from({ length: 3 }, (_, i) => (
           <Card key={i} className="gap-3 p-6">
@@ -166,7 +166,7 @@ export function SecretaryProfile({ onLogout }) {
   }
 
   return (
-    <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
         title="My profile"
         description="Society details, payment settings and your account."

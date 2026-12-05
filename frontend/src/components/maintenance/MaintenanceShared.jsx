@@ -2,19 +2,12 @@
  * MaintenanceShared.jsx
  * ──────────────────────
  * Helpers and building blocks shared by the secretary Maintenance page and the
- * admin Maintenance page (admin/Maintenance.jsx, still on Fluent).
- *
- * The UI pieces are on the new design system. Each renders its own `nx-ui`
- * root so it also looks right inside the unmigrated admin page, and the props
- * are unchanged from the Fluent versions: MonthInput / StatusFilterSelect still
- * call `onChange` with an event-shaped `{ target: { value } }`, and
- * MaintenanceConfigBar still calls `onToggle(_, checked)`. Simplify those
- * signatures when the admin page migrates (UI-MIGRATION.md, Phase 4).
+ * admin Maintenance page.
  */
 
 import * as React from "react";
 import {
-  Ban, Bell, CircleAlert, CircleCheck, Clock, Copy, CreditCard, ExternalLink, FileDown,
+  Ban, Bell, CircleCheck, Clock, Copy, CreditCard, ExternalLink, FileDown,
   LoaderCircle, ReceiptText, RefreshCw, Send, TriangleAlert, Undo2, Wallet,
 } from "lucide-react";
 import { cn } from "cn";
@@ -30,9 +23,8 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/blocks/EmptyState";
-import { MonthPicker } from "@/components/blocks/MonthPicker";
-import { SimpleSelect } from "@/components/blocks/SimpleSelect";
 import { StatCard } from "@/components/blocks/StatCard";
+import { ErrorBanner as SharedErrorBanner } from "@/components/shared/ErrorBanner";
 import { formatDateShort as fmtDate } from "@/utils/formatDate";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -123,39 +115,12 @@ export function DueStatusBadge({ status, label }) {
 
 // ── Toast ───────────────────────────────────────────────────────────────────
 
-export function Toast({ msg }) {
-  if (!msg) return null;
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="nx-ui fixed right-4 bottom-4 z-[60] max-w-sm animate-in rounded-lg bg-brand-navy px-4 py-3 text-sm text-white shadow-lg fade-in-0 slide-in-from-bottom-2 sm:right-6 sm:bottom-6"
-    >
-      {msg}
-    </div>
-  );
-}
+// Moved to blocks/Toast.jsx; re-exported so existing imports keep working.
+export { Toast, useShowToast } from "@/components/blocks/Toast";
 
-export function useShowToast() {
-  const [toast, setToast] = React.useState("");
-  const timerRef = React.useRef(null);
-  React.useEffect(() => () => clearTimeout(timerRef.current), []);
-  const showToast = React.useCallback((msg) => {
-    setToast(msg);
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setToast(""), 3200);
-  }, []);
-  return [toast, showToast];
-}
-
+// The shared banner, under the `error` prop name the maintenance pages pass.
 export function ErrorBanner({ error }) {
-  if (!error) return null;
-  return (
-    <div role="alert" className="nx-ui flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-      <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-      {error}
-    </div>
-  );
+  return <SharedErrorBanner message={error} />;
 }
 
 // ── Dues table ──────────────────────────────────────────────────────────────
@@ -287,7 +252,12 @@ function DueRow({ due, onUpdate, onDownloadPdf, onVerify, onReject }) {
       </TableCell>
       <TableCell className="py-3 pr-6">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {isToVerify && (
+          {/* The admin page passes no verify handlers: confirming a UPI payment
+              against the bank statement is the secretary's job. */}
+          {isToVerify && !onVerify && (
+            <span className="text-xs text-muted-foreground">Waiting for the secretary to confirm</span>
+          )}
+          {isToVerify && onVerify && (
             <>
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-600/90" onClick={verify} disabled={saving}>
                 {saving ? <LoaderCircle className="animate-spin" /> : <CircleCheck />}
@@ -341,9 +311,12 @@ function DueRow({ due, onUpdate, onDownloadPdf, onVerify, onReject }) {
 
 export function StatsGrid({ stats }) {
   if (!stats) return null;
+  // "To verify" only shows when there is something to verify, so the row is
+  // 5 or 6 tiles — size the wide layout to match instead of leaving a gap.
+  const wideCols = stats.pendingVerification > 0 ? "@5xl:grid-cols-6" : "@4xl:grid-cols-5";
   return (
-    <div className="nx-ui @container">
-      <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @5xl:grid-cols-6">
+    <div className="@container">
+      <div className={cn("grid grid-cols-2 gap-3 @2xl:grid-cols-3", wideCols)}>
         <StatCard icon={Wallet}      tone="navy"    label="Total due" value={`₹${fmtINR(stats.totalAmount)}`} />
         <StatCard icon={CircleCheck} tone="emerald" label="Collected" value={`₹${fmtINR(stats.collectedAmount)}`} />
         <StatCard icon={Clock}       tone="amber"   label="Pending"   value={stats.pending} />
@@ -360,7 +333,7 @@ export function StatsGrid({ stats }) {
 export function DuesTable({ loading, dues, emptyMsg, onUpdate, onDownloadPdf, onVerify, onReject }) {
   const head = "text-xs font-medium text-muted-foreground";
   return (
-    <Card className="nx-ui gap-0 overflow-hidden py-0">
+    <Card className="gap-0 overflow-hidden py-0">
       {loading && dues.length === 0 ? (
         <div className="divide-y">
           {Array.from({ length: 6 }, (_, i) => (
@@ -401,15 +374,7 @@ export function DuesTable({ loading, dues, emptyMsg, onUpdate, onDownloadPdf, on
 
 // ── Controls ────────────────────────────────────────────────────────────────
 
-export function MonthInput({ value, onChange }) {
-  return (
-    <span className="nx-ui inline-flex">
-      <MonthPicker value={value} onChange={(v) => onChange({ target: { value: v } })} className="h-8" />
-    </span>
-  );
-}
-
-const STATUS_FILTER_OPTIONS = [
+export const STATUS_FILTER_OPTIONS = [
   { value: "ALL",                  label: "All statuses" },
   { value: "PENDING",              label: "Pending" },
   { value: "PENDING_VERIFICATION", label: "Awaiting verification" },
@@ -418,25 +383,10 @@ const STATUS_FILTER_OPTIONS = [
   { value: "WAIVED",               label: "Waived" },
 ];
 
-export function StatusFilterSelect({ value, onChange }) {
-  return (
-    <span className="nx-ui inline-flex">
-      <SimpleSelect
-        value={value}
-        onValueChange={(v) => onChange({ target: { value: v } })}
-        options={STATUS_FILTER_OPTIONS}
-        size="sm"
-        aria-label="Filter by status"
-        className="w-48"
-      />
-    </span>
-  );
-}
-
 export function GenerateDuesButtons({ generating, reminding, isOff, dues, onGenerate, onRemind, generateTitle }) {
   const canRemind = dues.some((d) => d.status === "PENDING" || d.status === "OVERDUE");
   return (
-    <span className="nx-ui inline-flex flex-wrap gap-2">
+    <span className="inline-flex flex-wrap gap-2">
       <Button size="sm" onClick={onGenerate} disabled={generating || isOff} title={generateTitle}>
         {generating ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
         {generating ? "Generating…" : "Generate dues"}
@@ -471,7 +421,7 @@ export async function updateDue({ updateFn, id, payload, setDues, setStats, show
  */
 export function MaintenanceConfigBar({ enabled, isOff, offText, onText, savingCfg, upiId, onToggle, onEditUpi }) {
   return (
-    <Card className="nx-ui gap-0 py-0">
+    <Card className="gap-0 py-0">
       <div className="flex items-start justify-between gap-4 px-5 py-4">
         <div className="grid gap-1">
           <label htmlFor="maint-collection" className="text-sm font-semibold text-foreground">Maintenance collection</label>
@@ -480,7 +430,7 @@ export function MaintenanceConfigBar({ enabled, isOff, offText, onText, savingCf
         <Switch
           id="maint-collection"
           checked={!!enabled}
-          onCheckedChange={(checked) => onToggle(undefined, checked)}
+          onCheckedChange={onToggle}
           disabled={savingCfg}
           className="mt-0.5"
         />

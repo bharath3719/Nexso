@@ -385,7 +385,7 @@ export function ResidentComplaints() {
   );
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
         title="My complaints"
         description="Raise maintenance issues for your home and follow each one until it's fixed."

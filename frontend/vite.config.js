@@ -21,6 +21,18 @@ export default defineConfig(({ mode }) => {
       host: env.VITE_DEV_HOST || true,
       allowedHosts: allowedHosts.length ? allowedHosts : true,
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // App.jsx lazy-loads each portal. An icon used by two portals would
+          // otherwise become its own sub-1 kB chunk; keep every lucide icon
+          // in one small chunk instead.
+          manualChunks(id) {
+            if (id.includes("/node_modules/lucide-react/")) return "icons";
+          },
+        },
+      },
+    },
     preview: {
       port: Number(env.VITE_PREVIEW_PORT || 4173),
       host: env.VITE_PREVIEW_HOST || "0.0.0.0",

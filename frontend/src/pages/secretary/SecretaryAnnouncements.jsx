@@ -214,7 +214,7 @@ export function SecretaryAnnouncements() {
   );
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-4xl flex-col gap-6">
       <PageHeader
         title="Announcements"
         description="Notices and updates for every resident."

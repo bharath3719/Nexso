@@ -11,17 +11,14 @@
 
 import React from "react";
 import { CircleHelp } from "lucide-react";
-// Only the launcher's own `guide-launch` styling, for the Fluent headers.
-import "../../styles/Guide.css";
 
 const GuideDrawer = React.lazy(() =>
   import("./GuideDrawer.jsx").then((m) => ({ default: m.GuideDrawer })),
 );
 
-// className replaces the default white-on-blue header styling, which only the
-// Fluent admin header (Layout.jsx) still uses. Portals on the new AppShell pass
-// TOPBAR_BUTTON_CLASS so the launcher matches its light top bar.
-export function GuideLauncher({ role, className = "guide-launch" }) {
+// Every portal passes AppShell's TOPBAR_BUTTON_CLASS so the launcher matches
+// its top bar. The label collapses to the icon on phones.
+export function GuideLauncher({ role, className }) {
   const [open,    setOpen]    = React.useState(false);
   const [mounted, setMounted] = React.useState(false);
   const buttonRef = React.useRef(null);
@@ -38,7 +35,7 @@ export function GuideLauncher({ role, className = "guide-launch" }) {
         aria-haspopup="dialog"
       >
         <CircleHelp size={16} aria-hidden="true" />
-        <span className="guide-launch__label">Guide</span>
+        <span className="max-sm:sr-only">Guide</span>
       </button>
 
       {mounted && (

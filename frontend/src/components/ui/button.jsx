@@ -37,21 +37,17 @@ const buttonVariants = cva(
   }
 )
 
-// Nexso: forwardRef so the ref survives on React 18. Button is the asChild
-// child of Popover/Dialog triggers, and Calendar's day buttons pass a ref for
-// keyboard focus. Remove after the React 19 upgrade.
-const Button = React.forwardRef(function Button({
+function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
   ...props
-}, ref) {
+}) {
   const Comp = asChild ? Slot.Root : "button"
 
   return (
     <Comp
-      ref={ref}
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -59,6 +55,6 @@ const Button = React.forwardRef(function Button({
       {...props}
     />
   )
-})
+}
 
 export { Button, buttonVariants }

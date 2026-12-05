@@ -605,7 +605,7 @@ export function SecretaryResidents() {
   }
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
         title="Residents"
         description={loading && residents.length === 0

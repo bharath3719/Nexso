@@ -496,10 +496,7 @@ const sidebarMenuButtonVariants = cva(
   }
 )
 
-// Nexso: wrapped in forwardRef. The app is on React 18, where `ref` is not a
-// plain prop, and Radix triggers (<DropdownMenuTrigger asChild>) need the ref to
-// anchor their popover. Drop the wrapper once the frontend moves to React 19.
-const SidebarMenuButton = React.forwardRef(function SidebarMenuButton({
+function SidebarMenuButton({
   asChild = false,
   isActive = false,
   variant = "default",
@@ -507,13 +504,12 @@ const SidebarMenuButton = React.forwardRef(function SidebarMenuButton({
   tooltip,
   className,
   ...props
-}, ref) {
+}) {
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state } = useSidebar()
 
   const button = (
     <Comp
-      ref={ref}
       data-slot="sidebar-menu-button"
       data-sidebar="menu-button"
       data-size={size}
@@ -544,7 +540,7 @@ const SidebarMenuButton = React.forwardRef(function SidebarMenuButton({
       />
     </Tooltip>
   )
-})
+}
 
 function SidebarMenuAction({
   className,

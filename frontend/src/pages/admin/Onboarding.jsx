@@ -1,270 +1,231 @@
-import React, { useEffect, useState, useCallback } from "react";
+/**
+ * Onboarding.jsx (Nexso Admin)
+ * ─────────────────────────────
+ * Every society on the platform as a card: its type, size, contact and how far
+ * through the three-step setup it is. A card opens the society; an unfinished
+ * one also offers "Continue setup", which resumes the wizard at the next step.
+ */
+
+import * as React from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Stack, Text, PrimaryButton, DefaultButton,
-  Spinner, SpinnerSize, MessageBar, MessageBarType,
-  Icon, ProgressIndicator,
-} from "@fluentui/react";
-import { useNavigate } from "react-router-dom";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { api } from "../../services/api.js";
-import { T } from "../../styles/typography.js";
-import { SOCIETY_TYPE_LABELS } from "../../constants.js";
-import { SOCIETY_TYPE_COLORS } from "../../styles/cssConstants.js";
-import "../../styles/Onboarding.css";
+  ArrowRight, Building2, CircleCheck, CircleDashed, House, MapPin, Plus, Search, SearchX, UserRound,
+} from "lucide-react";
 
-// ─── Constants ─────────────────────────────────────────────────────────────────
-const STEP_LABELS = ["Building Details", "Unit Structure", "Residents"];
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { StatCard } from "@/components/blocks/StatCard";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { SocietyTypeBadge, StepProgress } from "@/components/onboarding/societyParts";
+import { api } from "@/services/api";
 
-// ─── StepBadge ─────────────────────────────────────────────────────────────────
-// Dynamic: color changes per step → kept inline only where needed.
-// ProgressIndicator Fluent style slots can't go in plain CSS, so a minimal
-// styles object is composed here.
-function StepBadge({ step }) {
-  const pct   = ((step - 1) / 2) * 100;
-  const color = step === 3 ? "#16a34a" : step === 2 ? "#2563eb" : "#94a3b8";
-  const label = step === 3 ? "Complete"  : step === 2 ? "Units Added" : "Basic Info";
+const FILTERS = [
+  { value: "ALL",  label: "All" },
+  { value: "OPEN", label: "In setup" },
+  { value: "DONE", label: "Onboarded" },
+];
 
-  const progressStyles = {
-    progressBar:  { background: color, borderRadius: 4 },
-    progressTrack: { background: "#e2e8f0", borderRadius: 4 },
-    root:         { padding: 0 },
-    itemProgress: { padding: 0 },
-  };
+const stepOf = (s) => s.onboarding_step || 1;
+
+function SocietyCard({ s, onContinue }) {
+  const step = stepOf(s);
+  const stats = [
+    { label: "Towers",    value: s.num_towers ?? "—" },
+    { label: "Units",     value: Number(s.unit_count ?? 0) },
+    { label: "Residents", value: Number(s.resident_count ?? 0) },
+  ];
 
   return (
-    <Stack tokens={{ childrenGap: 4 }}>
-      <Stack horizontal horizontalAlign="space-between">
-        <Text variant="xSmall" className="ob-step-progress-label">
-          Onboarding Progress
-        </Text>
-        <Text variant="xSmall" style={{ color, fontWeight: 600 }}>
-          {label}
-        </Text>
-      </Stack>
+    <Card className="group relative gap-4 p-5 transition-all hover:-translate-y-0.5 hover:border-brand-sky/50 hover:shadow-md">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-mono text-xs text-muted-foreground">{s.building_id || "—"}</p>
+          <h2 className="mt-0.5 truncate text-base font-semibold text-foreground">
+            {/* the whole card is the link; Continue sits above it */}
+            <Link to={`/onboarding/${s.id}`} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none after:focus-visible:ring-2 after:focus-visible:ring-ring">
+              {s.name}
+            </Link>
+          </h2>
+        </div>
+        <SocietyTypeBadge type={s.society_type} className="shrink-0" />
+      </div>
 
-      <ProgressIndicator
-        percentComplete={pct / 100}
-        barHeight={6}
-        styles={progressStyles}
-      />
+      {s.address && (
+        <p className="-mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+          <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="line-clamp-2">{s.address}</span>
+        </p>
+      )}
 
-      <Stack horizontal tokens={{ childrenGap: 8 }}>
-        {[1, 2, 3].map((s) => (
-          <Text
-            key={s}
-            variant="xSmall"
-            style={{ color: s <= step ? color : "#cbd5e1", fontWeight: s === step ? 600 : 400 }}
-          >
-            {STEP_LABELS[s - 1]}
-          </Text>
+      <dl className="grid grid-cols-3 divide-x rounded-lg border bg-muted/30">
+        {stats.map((x) => (
+          <div key={x.label} className="px-3 py-2 text-center">
+            <dd className="text-lg font-semibold text-foreground tabular-nums">{x.value}</dd>
+            <dt className="text-xs text-muted-foreground">{x.label}</dt>
+          </div>
         ))}
-      </Stack>
-    </Stack>
-  );
-}
+      </dl>
 
-// ─── SocietyCard ───────────────────────────────────────────────────────────────
-// Converted from Fluent Stack+selectors to a plain <article> so :hover lives in CSS.
-function SocietyCard({ society, onContinue, onView }) {
-  const typeColors = SOCIETY_TYPE_COLORS[society.society_type] || SOCIETY_TYPE_COLORS.APARTMENT;
-  const typeLabel  = SOCIETY_TYPE_LABELS[society.society_type] || society.society_type;
+      {s.contact_person && (
+        <p className="flex items-center gap-1.5 truncate text-sm text-foreground/80">
+          <UserRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">{s.contact_person}{s.contact_phone ? ` · ${s.contact_phone}` : ""}</span>
+        </p>
+      )}
 
-  return (
-    <article
-      className="ob-society-card"
-      role="button"
-      tabIndex={0}
-      onClick={() => onView(society)}
-      onKeyDown={(e) => { if (e.key === "Enter") onView(society); }}
-    >
-      {/* Card header */}
-      <Stack horizontal horizontalAlign="space-between" verticalAlign="start">
-        <Stack tokens={{ childrenGap: 4 }}>
-          <span className="ob-building-id">{society.building_id || "—"}</span>
-          <div className="ob-society-name">{society.name}</div>
-        </Stack>
-        <span
-          className="ob-type-badge"
-          style={{ background: typeColors.bg, color: typeColors.text, border: `1px solid ${typeColors.border}` }}
+      <StepProgress step={step} />
+
+      {step < 3 && (
+        <Button
+          size="sm"
+          className="relative z-10 w-full"
+          onClick={() => onContinue(s)}
+          aria-label={`Continue setting up ${s.name}`}
         >
-          {typeLabel}
-        </span>
-      </Stack>
-
-      {/* Address */}
-      {society.address && (
-        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }}>
-          <Icon iconName="Location" className="ob-meta-icon" />
-          <span className="ob-meta-text">{society.address}</span>
-        </Stack>
+          Continue setup
+          <ArrowRight aria-hidden="true" />
+        </Button>
       )}
-
-      {/* Stats bar */}
-      <div className="ob-stats-bar">
-        {[
-          { icon: "BuildingEnterpriseCheck", label: "Towers",    value: society.num_towers    ?? "—" },
-          { icon: "GridViewSmall",                   label: "Units",     value: society.unit_count    ?? 0   },
-          { icon: "People",                  label: "Residents", value: society.resident_count ?? 0  },
-        ].map((stat) => (
-          <div key={stat.label} className="ob-stat-cell">
-            <span className="ob-stat-value">{stat.value}</span>
-            <Text styles={T.caption}>{stat.label}</Text>
-          </div>
-        ))}
-      </div>
-
-      {/* Contact */}
-      {society.contact_person && (
-        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }}>
-          <Icon iconName="Contact" className="ob-meta-icon" />
-          <span className="ob-meta-text">
-            {society.contact_person}
-            {society.contact_phone ? ` · ${society.contact_phone}` : ""}
-          </span>
-        </Stack>
-      )}
-
-      {/* Progress indicator */}
-      <StepBadge step={society.onboarding_step || 1} />
-
-      {/* Actions */}
-      <Stack horizontal tokens={{ childrenGap: 8 }} className="ob-card-actions">
-        {(society.onboarding_step || 1) < 3 ? (
-          <PrimaryButton
-            text="Continue Setup"
-            iconProps={{ iconName: "ChevronRight" }}
-            styles={{ root: { borderRadius: 8, height: 36, fontSize: 14, padding: "0 16px" }, label: { fontWeight: 700 } }}
-            onClick={(e) => { e.stopPropagation(); onContinue(society); }}
-          />
-        ) : (
-          <DefaultButton
-            text="Details"
-            iconProps={{ iconName: "OpenInNewWindow" }}
-            styles={{ root: { borderRadius: 8, height: 36, fontSize: 14 } }}
-            onClick={(e) => { e.stopPropagation(); onView(society); }}
-          />
-        )}
-      </Stack>
-    </article>
+    </Card>
   );
 }
 
-// ─── StatCard ──────────────────────────────────────────────────────────────────
-// border-top color and icon tint are dynamic (per-card accent) → stay inline.
-function StatCard({ icon, value, label, color = "#3b82f6" }) {
+function CardsSkeleton() {
   return (
-    <div className="ob-stat-card-outer">
-      <div
-        className="ob-stat-card"
-        style={{ borderTop: `4px solid ${color}` }}
-      >
-        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }} styles={{ root: { width: "100%" } }}>
-          <div className="ob-stat-icon-wrap" style={{ background: color + "18" }}>
-            <Icon iconName={icon} styles={{ root: { color, fontSize: 20 } }} />
-          </div>
-          <Stack tokens={{ childrenGap: 4 }} styles={{ root: { minWidth: 0 } }}>
-            <span className="ob-stat-kpi">{value}</span>
-            <span className="ob-stat-caption" style={T.caption.root}>{label}</span>
-          </Stack>
-        </Stack>
-      </div>
+    <div className="grid gap-4 @2xl/page:grid-cols-2 @5xl/page:grid-cols-3">
+      {Array.from({ length: 3 }, (_, i) => (
+        <Card key={i} className="gap-4 p-5">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-2 w-full" />
+        </Card>
+      ))}
     </div>
   );
 }
 
-// ─── OnboardingPage ────────────────────────────────────────────────────────────
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const [societies, setSocieties] = useState([]);
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState(null);
+  const [societies, setSocieties] = React.useState(null);
+  const [error, setError] = React.useState("");
+  const [filter, setFilter] = React.useState("ALL");
+  const [query, setQuery] = React.useState("");
 
-  const fetchSocieties = useCallback(async () => {
+  const load = React.useCallback(async () => {
+    setError("");
     try {
-      setLoading(true);
-      setError(null);
       const data = await api.onboarding.list();
       setSocieties(data.societies || []);
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      setError(getErrMsg(err, "Failed to load societies."));
+      setSocieties((s) => s ?? []);
     }
   }, []);
+  React.useEffect(() => { load(); }, [load]);
 
-  useEffect(() => { fetchSocieties(); }, [fetchSocieties]);
+  const all = societies || [];
+  const loading = societies === null;
+  const totalUnits = all.reduce((n, s) => n + Number(s.unit_count || 0), 0);
+  const inSetup = all.filter((s) => stepOf(s) < 3).length;
 
-  const totalUnits = societies.reduce((s, x) => s + Number(x.unit_count || 0), 0);
-  const incomplete = societies.filter((x) => (x.onboarding_step || 1) < 3).length;
-  const complete   = societies.filter((x) => (x.onboarding_step || 1) >= 3).length;
+  const q = query.trim().toLowerCase();
+  const visible = all
+    .filter((s) => filter === "ALL" || (filter === "OPEN" ? stepOf(s) < 3 : stepOf(s) >= 3))
+    .filter((s) => !q || [s.name, s.building_id, s.address, s.contact_person].filter(Boolean).join(" ").toLowerCase().includes(q));
 
-  const handleContinue = (society) =>
-    navigate(`/onboarding/new?societyId=${society.id}&step=${(society.onboarding_step || 1) + 1}`);
+  const handleContinue = (s) => navigate(`/onboarding/new?societyId=${s.id}&step=${stepOf(s) + 1}`);
 
-  const handleView = (society) => navigate(`/onboarding/${society.id}`);
+  const counts = { ALL: all.length, OPEN: inSetup, DONE: all.length - inSetup };
+
+  let body;
+  if (loading) {
+    body = <CardsSkeleton />;
+  } else if (all.length === 0) {
+    body = (
+      <Card className="py-0">
+        <EmptyState
+          icon={Building2}
+          title="No societies yet"
+          action={<Button onClick={() => navigate("/onboarding/new")}><Plus aria-hidden="true" /> Add your first society</Button>}
+        >
+          The setup wizard walks you through building details, the unit structure, and importing residents.
+        </EmptyState>
+      </Card>
+    );
+  } else if (visible.length === 0) {
+    body = (
+      <Card className="py-0">
+        <EmptyState icon={SearchX} title={q ? `Nothing matches “${query.trim()}”` : "No societies here"}>
+          {q && <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setQuery("")}>Clear search</Button>}
+        </EmptyState>
+      </Card>
+    );
+  } else {
+    body = (
+      <div className="grid gap-4 @2xl/page:grid-cols-2 @5xl/page:grid-cols-3">
+        {visible.map((s) => <SocietyCard key={s.id} s={s} onContinue={handleContinue} />)}
+      </div>
+    );
+  }
 
   return (
-    <Stack tokens={{ childrenGap: 24 }}>
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
-        title="Building Onboarding"
-        subtitle="Register and manage residential & commercial societies"
-        action={
-          <PrimaryButton
-            text="Add Society"
-            iconProps={{ iconName: "Add" }}
-            onClick={() => navigate("/onboarding/new")}
-            styles={{ root: { borderRadius: 8, height: 38 }, label: { fontWeight: 600 } }}
-          />
+        title="Onboarding"
+        description="Register societies and take each one through setup: building details, unit structure, then residents."
+        actions={
+          <Button onClick={() => navigate("/onboarding/new")}>
+            <Plus aria-hidden="true" />
+            Add society
+          </Button>
         }
       />
 
-      {/* Stats row */}
-      <Stack horizontal wrap tokens={{ childrenGap: 12 }} className="ob-stats-row">
-        <StatCard icon="CityNext"  value={societies.length} label="Total Societies"  color="#3b82f6" />
-        <StatCard icon="Home"      value={totalUnits}        label="Total Units"      color="#8b5cf6" />
-        <StatCard icon="Warning"   value={incomplete}        label="Incomplete Setup" color="#f59e0b" />
-        <StatCard icon="CheckMark" value={complete}          label="Fully Onboarded"  color="#10b981" />
-      </Stack>
+      <ErrorBanner message={error} onRetry={load} />
 
-      {/* Error */}
-      {error && (
-        <MessageBar messageBarType={MessageBarType.error} onDismiss={() => setError(null)} isMultiline={false}>
-          {error}
-          <span className="ob-retry-link" onClick={fetchSocieties}>Retry</span>
-        </MessageBar>
+      <section aria-label="Onboarding at a glance" className="grid grid-cols-2 gap-3 @lg/page:gap-4 @4xl/page:grid-cols-4">
+        <StatCard icon={Building2}    tone="navy"    label="Societies"        value={all.length}            loading={loading} />
+        <StatCard icon={House}        tone="violet"  label="Units"            value={totalUnits}            loading={loading} />
+        <StatCard icon={CircleDashed} tone="amber"   label="Still in setup"   value={inSetup}               loading={loading}
+          onClick={inSetup ? () => setFilter("OPEN") : undefined} />
+        <StatCard icon={CircleCheck}  tone="emerald" label="Fully onboarded"  value={all.length - inSetup}  loading={loading} />
+      </section>
+
+      {!loading && all.length > 0 && (
+        <div className="flex flex-col gap-3 @3xl/page:flex-row @3xl/page:items-center @3xl/page:justify-between">
+          <Tabs value={filter} onValueChange={setFilter}>
+            <TabsList aria-label="Filter societies">
+              {FILTERS.map((f) => (
+                <TabsTrigger key={f.value} value={f.value} className="group/trigger px-3">
+                  {f.label}
+                  <span className="rounded-full bg-foreground/8 px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums group-data-[state=active]/trigger:bg-brand-navy group-data-[state=active]/trigger:text-white">
+                    {counts[f.value]}
+                  </span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <div className="relative @3xl/page:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, building ID, address"
+              aria-label="Search societies"
+              className="bg-card pl-8"
+            />
+          </div>
+        </div>
       )}
 
-      {/* Content */}
-      {loading ? (
-        <div className="ob-loading">
-          <Spinner size={SpinnerSize.large} label="Loading societies…" />
-        </div>
-      ) : societies.length === 0 ? (
-        <div className="ob-empty">
-          <div className="ob-empty-icon">
-            <Icon iconName="CityNext2" styles={{ root: { fontSize: 40, color: "#3b82f6" } }} />
-          </div>
-          <div className="ob-empty-copy">
-            <Text styles={T.pageHeader}>No societies yet</Text>
-            <Text variant="medium" className="ob-empty-subtitle">
-              Start by adding your first society or building. The setup wizard will guide you
-              through building details, unit structure, and resident import.
-            </Text>
-          </div>
-          <PrimaryButton
-            text="Add Your First Society"
-            iconProps={{ iconName: "Add" }}
-            onClick={() => navigate("/onboarding/new")}
-            styles={{ root: { borderRadius: 8, height: 40, padding: "0 24px", marginTop: 8 }, label: { fontWeight: 700 } }}
-          />
-        </div>
-      ) : (
-        <div className="ob-cards-grid">
-          {societies.map((s) => (
-            <SocietyCard key={s.id} society={s} onContinue={handleContinue} onView={handleView} />
-          ))}
-        </div>
-      )}
-    </Stack>
+      {body}
+    </div>
   );
 }

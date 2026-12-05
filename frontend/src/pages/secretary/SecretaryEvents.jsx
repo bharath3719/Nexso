@@ -239,7 +239,7 @@ export function SecretaryEvents() {
   );
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader title="Events" description="Plan society events and see who's coming." actions={newButton} />
 
       <ErrorBanner message={error} onRetry={load} />

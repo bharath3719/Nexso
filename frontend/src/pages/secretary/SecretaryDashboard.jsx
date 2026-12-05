@@ -301,7 +301,7 @@ export function SecretaryDashboard({ societyName }) {
   const t = stats?.tickets;
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <Hero societyName={societyName} stats={stats} loading={loading} />
 
       <ErrorBanner message={error} onRetry={reload} />

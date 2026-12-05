@@ -44,8 +44,7 @@ const PORTAL_TABLE = {
   ],
 };
 
-// Tones match the ticket badges every portal shows (STATUS_COLORS in
-// components/tickets/TicketShared.jsx, TicketStatusBadge in the new system).
+// Tones match the ticket badges every portal shows (blocks/TicketStatusBadge.jsx).
 const TICKET_STATUS_CHIPS = {
   type: "chips",
   items: [
@@ -961,11 +960,11 @@ const ADMIN_GUIDE = {
           type: "table",
           head: ["Screen", "Use it for"],
           rows: [
-            ["Incident Dashboard", "Every ticket on the platform — assign vendors and move statuses"],
+            ["Dashboard", "Where tickets stand across every society, the latest ones, and what is waiting on you"],
             ["Onboarding", "Register a society and walk it through the three setup steps"],
             ["Users", "Everyone known to the platform through WhatsApp"],
-            ["Complaints", "The ticket list with filters, for digging rather than acting"],
-            ["Vendors", "Register vendors, run the verification queue, approve / reject / suspend"],
+            ["Complaints", "Every ticket, with status tabs and search — open one to assign or move it"],
+            ["Vendors", "Register vendors, work the Awaiting verification tab, approve / reject / suspend"],
             ["Payments", "Placeholder — no gateway console is wired in yet"],
             ["Maintenance", "Dues across all societies, with the same tools the secretary has"],
           ],
@@ -1010,11 +1009,15 @@ const ADMIN_GUIDE = {
           type: "note",
           tone: "danger",
           title: "The secretary password is shown exactly once",
-          text: "Creating the society mints a secretary account with the username `BLD-XXXXXX` and a temporary password, displayed on screen at that moment and never again. Copy it and hand it over before you navigate away. The secretary is forced to change it on first sign-in. If it's lost, use **Reset secretary password** on the society's detail page.",
+          text: "Creating the society mints a secretary account with the username `BLD-XXXXXX` and a temporary password, displayed on screen at that moment and never again. Copy it and hand it over before you navigate away. The secretary is forced to change it on first sign-in. If it's lost, use **Reset password** on the **Secretary login** card of the society's detail page.",
         },
         {
           type: "p",
-          text: "**After the wizard.** On the society's detail page you can add or edit residents, adjust the structure, create the **guard account** for the gate, and reset the secretary's password.",
+          text: "**The gate guard login.** The Residents step also has a **Gate guard login** card: one username and password per society, for the Guard portal at `/guard`. Set it there or later from the society's detail page.",
+        },
+        {
+          type: "p",
+          text: "**After the wizard.** On the society's detail page you can add, edit or remove residents, set or change the gate guard login, and reset the secretary's password.",
         },
         {
           type: "note",
@@ -1030,7 +1033,7 @@ const ADMIN_GUIDE = {
       title: "Tickets: intake and routing",
       icon: "Ticket",
       blocks: [
-        { type: "where", path: ["Incident Dashboard"] },
+        { type: "where", path: ["Dashboard"] },
         {
           type: "p",
           text: "Residents report problems on WhatsApp. The webhook reads the message, works out what it is about, and creates a ticket against the right society and resident. From there it needs a human — you — to put it in front of a vendor.",
@@ -1038,8 +1041,8 @@ const ADMIN_GUIDE = {
         {
           type: "steps",
           items: [
-            { t: "Read the new Open tickets", d: "The sidebar count covers Open plus Assigned, refreshed every 30 seconds." },
-            { t: "Assign a vendor", d: "Pick one whose trades match the category. The ticket moves to **Assigned**." },
+            { t: "Read the new Open tickets", d: "The count beside **Dashboard** in the sidebar covers Open plus Assigned. It refreshes every 30 seconds, and at once after you save a ticket." },
+            { t: "Assign a vendor", d: "Open the ticket, from the Dashboard or from **Complaints**, and pick a vendor whose trades match the category. Choosing a vendor for an Open ticket sets it to **Assigned**; save to send it." },
             { t: "Let the vendor work", d: "They move it to In Progress and then Resolved from their own portal. Every move messages the resident automatically." },
             { t: "Close it", d: "Once the resident is satisfied, close the ticket. That is the final state, and yours to set." },
           ],
@@ -1083,11 +1086,11 @@ const ADMIN_GUIDE = {
             },
             {
               t: "Check their documents",
-              d: "The vendor's detail view lists everything uploaded against them.",
+              d: "Open the vendor; the **Documents** tab lists everything uploaded against them.",
             },
             {
               t: "Approve or reject",
-              d: "**Verification Queue** holds everyone still pending. Approving puts them in the routing pool; rejecting requires a reason, which is kept on the record.",
+              d: "The **Awaiting verification** tab holds everyone still pending; act on one from the **Verification** tab of their detail view. Approving puts them in the routing pool; rejecting requires a reason, which is kept on the record.",
             },
           ],
         },
@@ -1216,7 +1219,7 @@ const ADMIN_GUIDE = {
           type: "bullets",
           items: [
             "**Users** lists everyone the platform knows through WhatsApp, with their number and apartment. It's a lookup, not an editor.",
-            "**Complaints** is the ticket list with filters — the place to answer *what happened with this?* rather than the place to act. Assigning happens on the Incident Dashboard.",
+            "**Complaints** is every ticket, with status tabs, search and sortable columns — the place to answer *what happened with this?* Opening a ticket gives the same assign / status sheet as the Dashboard, so you can act from either.",
             "**Payments** is a placeholder: no gateway console is wired into it yet. Reconciliation lives in **Maintenance**.",
           ],
         },
@@ -1268,7 +1271,7 @@ const ADMIN_GUIDE = {
             },
             {
               q: "A secretary has lost their password",
-              a: "Open the society's detail page and use **Reset secretary password**. The new temporary password is shown once, and they'll be forced to change it on sign-in.",
+              a: "Open the society's detail page and use **Reset password** on the **Secretary login** card. The new temporary password is shown once, and they'll be forced to change it on sign-in.",
             },
             {
               q: "WhatsApp messages aren't becoming tickets",

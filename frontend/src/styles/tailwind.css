@@ -1,52 +1,16 @@
 /*
- * tailwind.css — entry point for the new design system (Tailwind v4 + shadcn/ui)
+ * tailwind.css — the app's stylesheet (Tailwind v4 + shadcn/ui)
  * ─────────────────────────────────────────────────────────────────────────────
- * The app is mid-migration off Fluent UI (see frontend/UI-MIGRATION.md), so
- * Tailwind is loaded in a way that cannot disturb the Fluent screens:
- *
- *  1. Tailwind's global reset (preflight) is NOT imported. A copy scoped to
- *     `.nx-ui` lives below instead. Put `nx-ui` on the root element of every
- *     migrated surface. Unmigrated pages keep the browser defaults they were
- *     built against.
- *
- *  2. Automatic content detection is off (`source(none)`). Only the files
- *     listed with @source are scanned, so a legacy class name that happens to
- *     match a utility ("hidden", "container", "border"…) never generates CSS
- *     that leaks into an old page. Add each file/folder here as it migrates.
- *
- *  3. Everything sits in cascade layers. The legacy .css files and Fluent's
- *     injected styles are unlayered, so where both set a property, legacy wins.
- *     That is the safe direction while the two systems coexist.
+ * Standard Tailwind setup: global preflight, automatic class detection over
+ * src/ (`source("..")`), shadcn tokens below. The only other stylesheet is
+ * society3d.css (the 3D scene), which is unlayered and so wins any conflict.
  *
  * Brand colours come from the Nexso logo: navy #033d68, yellow #ffe700, sky #51a3e5.
+ * See frontend/UI-MIGRATION.md for conventions.
  */
 
-@layer theme, base, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tailwindcss" source("..");
 @import "tw-animate-css";
-
-/* ── Migrated sources (keep in step with the plan's checklist) ─────────────── */
-@source "../components/ui";
-@source "../components/shell";
-@source "../components/blocks";
-@source "../components/layout/SecretaryLayout.jsx";
-@source "../pages/secretary/SecretaryDashboard.jsx";
-@source "../pages/secretary/SecretaryTickets.jsx";
-@source "../pages/secretary/SecretaryEvents.jsx";
-@source "../pages/secretary/SecretaryPolls.jsx";
-@source "../pages/secretary/SecretaryAnnouncements.jsx";
-@source "../pages/secretary/SecretaryResidents.jsx";
-@source "../pages/secretary/SecretaryBroadcast.jsx";
-@source "../pages/secretary/SecretaryProfile.jsx";
-@source "../pages/secretary/SecretaryMaintenance.jsx";
-@source "../pages/secretary/SecretaryExpenses.jsx";
-@source "../components/maintenance";
-@source "../components/guide/GuideDrawer.jsx";
-@source "../components/layout/ResidentLayout.jsx";
-@source "../pages/resident";
-@source "../components/layout/VendorLayout.jsx";
-@source "../pages/vendor";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -136,53 +100,45 @@
   --color-sidebar-ring:               var(--sidebar-ring);
 }
 
-/* ── Scoped preflight ──────────────────────────────────────────────────────────
-   Tailwind v4's preflight, limited to `.nx-ui` subtrees. :where() keeps the
-   specificity at zero so any utility class overrides it.                      */
+/* ── Base ──────────────────────────────────────────────────────────────────────
+   On top of Tailwind's preflight. Body text is 14px: pages were designed at
+   that size, and text without a size utility inherits it. rem units still
+   follow the 16px root.                                                       */
 @layer base {
-  :where(.nx-ui),
-  :where(.nx-ui) *,
-  :where(.nx-ui) ::before,
-  :where(.nx-ui) ::after,
-  :where(.nx-ui) ::backdrop,
-  :where(.nx-ui) ::file-selector-button {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    border: 0 solid;
+  * {
     border-color: var(--color-border);
     outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent);
   }
 
-  :where(.nx-ui) {
-    font-family: var(--font-sans);
-    line-height: 1.5;
+  body {
+    font-size: 14px;
+    background-color: var(--color-background);
     color: var(--color-foreground);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  :where(.nx-ui) :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
-  :where(.nx-ui) :where(a)                      { color: inherit; text-decoration: inherit; }
-  :where(.nx-ui) :where(b, strong)              { font-weight: bolder; }
-  :where(.nx-ui) :where(ol, ul, menu)           { list-style: none; }
-  :where(.nx-ui) :where(img, svg, video, canvas, iframe) { display: block; vertical-align: middle; }
-  :where(.nx-ui) :where(img, video)             { max-width: 100%; height: auto; }
-  :where(.nx-ui) :where(table)                  { text-indent: 0; border-color: inherit; border-collapse: collapse; }
-
-  :where(.nx-ui) :where(button, input, select, optgroup, textarea),
-  :where(.nx-ui) ::file-selector-button {
-    font: inherit;
-    font-feature-settings: inherit;
-    letter-spacing: inherit;
-    color: inherit;
-    background-color: transparent;
-    border-radius: 0;
-    opacity: 1;
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 
-  :where(.nx-ui) :where(button, [role="button"]) { cursor: pointer; }
-  :where(.nx-ui) :where(button:disabled, [role="button"]:disabled) { cursor: default; }
-  :where(.nx-ui) ::placeholder { opacity: 1; color: var(--color-muted-foreground); }
-  :where(.nx-ui) [hidden]:where(:not([hidden="until-found"])) { display: none !important; }
+  ::placeholder {
+    color: var(--color-muted-foreground);
+  }
+}
+
+/* ── Print ─────────────────────────────────────────────────────────────────────
+   Printing from the expense sheet's invoice preview prints only that preview
+   (components/maintenance/ExpenseSheetTab.jsx). Unlayered so it beats any
+   utility on the page.                                                        */
+@media print {
+  body * { visibility: hidden; }
+  #maint-invoice-print,
+  #maint-invoice-print * { visibility: visible; }
+  #maint-invoice-print {
+    position: fixed;
+    inset: 0;
+    margin: 24px;
+  }
 }

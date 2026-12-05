@@ -72,7 +72,7 @@ function Notice({ ok, children, onDismiss }) {
 
 function ProfileSkeleton({ title }) {
   return (
-    <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader title={title} />
       {Array.from({ length: 3 }, (_, i) => (
         <Card key={i} className="gap-3 p-6">
@@ -152,7 +152,7 @@ export function ResidentProfile({ isFirstSetup, onComplete }) {
 
   if (!form) {
     return error ? (
-      <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
         <PageHeader title={title} />
         <ErrorBanner message={error} onRetry={load} />
       </div>
@@ -164,7 +164,7 @@ export function ResidentProfile({ isFirstSetup, onComplete }) {
   const ec = form.emergency_contact;
 
   return (
-    <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
         title={title}
         description={profile?.name ? `${profile.name}'s household details` : "Your household details"}

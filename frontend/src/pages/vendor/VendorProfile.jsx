@@ -218,7 +218,7 @@ export function VendorProfile({ onLogout }) {
   const v = profile?.vendor;
 
   return (
-    <div className="nx-ui mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
         title="My profile"
         description="Your business details as Nexso has them, and your sign-in."

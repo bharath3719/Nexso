@@ -5,11 +5,6 @@
  * phones) plus a slim sticky top bar. Each portal layout just supplies its nav
  * config. See SecretaryLayout.jsx.
  *
- * The `nx-ui` class is applied to the sidebar and the top bar only, NOT to the
- * content area. Unmigrated Fluent pages still render in <main>, and the scoped
- * reset in styles/tailwind.css must not reach them. A migrated page puts
- * `nx-ui` on its own root element.
- *
  * Props
  *   navGroups  [{ label?, items: [{ title, path, icon, hidden?, badge?, badgeLabel? }] }]
  *              `hidden` items aren't drawn but still name the page in the top bar
@@ -260,7 +255,7 @@ function UserMenu({ user, profilePath, onLogout }) {
 
 function TopBar({ contextTitle, pageTitle, actions }) {
   return (
-    <header className="nx-ui sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
       <SidebarTrigger className="-ml-1.5 size-8 text-muted-foreground hover:text-foreground" />
       <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
@@ -285,7 +280,7 @@ export function AppShell({ navGroups, rootPath, context, user, profilePath, onLo
 
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
-      <Sidebar collapsible="icon" className="nx-ui">
+      <Sidebar collapsible="icon">
         <SidebarHeader className="gap-3 px-3 pt-4 pb-2 group-data-[collapsible=icon]:px-2">
           <BrandLogo to={rootPath} />
           {context && <ContextCard {...context} />}

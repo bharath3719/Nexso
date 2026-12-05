@@ -1,783 +1,652 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { Stack, Text, Icon, Spinner, SpinnerSize, MessageBar, MessageBarType, DefaultButton, Dialog, DialogType, DialogFooter, PrimaryButton } from "@fluentui/react";
-import { useParams, useNavigate } from "react-router-dom";
-import { CSS_T } from "../../styles/typography.js";
-import { api } from "../../services/api.js";
-import { validatePhone, validateEmail } from "../../utils/validation.js";
-import { BRAND as C, TOWER_GRADIENTS } from "../../styles/cssConstants.js";
-import { CONTACT_OPTION_KEYS, BHK_OPTIONS } from "../../constants.js";
-import { CredentialsBox } from "../../components/onboarding/CredentialsBox.jsx";
-import { StructurePreviewModal } from "../../components/onboarding/StructurePreviewModal.jsx";
-import { Society3DView } from "../../components/society/Society3DView.jsx";
-import "../../styles/SocietyDetail.css";
+/**
+ * SocietyDetail.jsx (Nexso Admin)
+ * ────────────────────────────────
+ * One society: who to contact, its towers and every home in them, and the two
+ * logins it runs on (secretary, gate guard).
+ *
+ * Homes show either as the orbitable 3D model (each window a unit, lit when
+ * someone lives there) or as a list (tower → floor → unit). In both, residents
+ * are added, edited and removed one unit at a time, straight to the API, and
+ * the structure preview jumps to any empty unit.
+ */
 
-const SOCIETY_TYPE_META = {
-  APARTMENT:       { label: "Apartment",       bg: "#eff6ff", fg: "#1d4ed8", icon: "CityNext" },
-  GATED_COMMUNITY: { label: "Gated Community", bg: "#f0fdf4", fg: "#15803d", icon: "Home"    },
-  COMMERCIAL:      { label: "Commercial",      bg: "#fef3c7", fg: "#92400e", icon: "Shop"    },
-  MIXED_USE:       { label: "Mixed Use",       bg: "#fdf4ff", fg: "#7e22ce", icon: "MapPin"  },
+import * as React from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft, ArrowRight, Box, Building2, House, KeyRound, Layers, List, LoaderCircle,
+  Mail, MapPin, Pencil, Phone, Plus, ScanEye, Search, Trash2, UserRound, UserRoundPlus, Users, X,
+} from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useConfirm } from "@/components/blocks/ConfirmDialog";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { NameAvatar } from "@/components/blocks/NameAvatar";
+import { StatCard } from "@/components/blocks/StatCard";
+import { Toast, useShowToast } from "@/components/blocks/Toast";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { GuardAccountCard } from "@/components/onboarding/GuardAccountCard";
+import { ResidentFormDialog } from "@/components/onboarding/ResidentFormDialog";
+import { SecretaryCredsDialog } from "@/components/onboarding/SecretaryCredsDialog";
+import { StructurePreviewModal } from "@/components/onboarding/StructurePreviewModal";
+import { CONTACT_OPTIONS } from "@/components/onboarding/ResidentFields";
+import { SOCIETY_TYPE, TOWER_ACCENTS, onboardingStatus } from "@/components/onboarding/societyParts";
+import { Society3DView } from "@/components/society/Society3DView";
+import { api } from "@/services/api";
+
+const CONTACT_LABEL = Object.fromEntries(CONTACT_OPTIONS.map((o) => [o.value, o.label]));
+
+// Invitation: PENDING (added) → JOINED (signed in once) → ACTIVE.
+const INVITE = {
+  PENDING: { label: "Invited", pill: "bg-amber-50 text-amber-800 ring-amber-600/20",       dot: "bg-amber-500" },
+  JOINED:  { label: "Joined",  pill: "bg-sky-50 text-sky-800 ring-sky-600/20",             dot: "bg-sky-500" },
+  ACTIVE:  { label: "Active",  pill: "bg-emerald-50 text-emerald-800 ring-emerald-600/20", dot: "bg-emerald-500" },
 };
 
-const STATUS_META = {
-  PENDING: { label: "Pending", bg: "#fef3c7", fg: "#92400e", dot: C.amber },
-  JOINED:  { label: "Joined",  bg: "#eff6ff", fg: "#1d4ed8", dot: C.blue  },
-  ACTIVE:  { label: "Active",  bg: "#f0fdf4", fg: "#15803d", dot: C.green },
-};
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const unitsIn = (t) => (t.floors || []).reduce((n, f) => n + (f.units || []).length, 0);
 
-const RESIDENT_TYPE_META = {
-  OWNER:  { label: "Owner",  bg: "#eff6ff", fg: "#1d4ed8" },
-  TENANT: { label: "Tenant", bg: "#fff7ed", fg: "#c2410c" },
-};
+// ── Residents ───────────────────────────────────────────────────────────────
 
-const CONTACT_META = {
-  WHATSAPP: { label: "WhatsApp", icon: "Chat",    color: "#25d366" },
-  CALL:     { label: "Call",     icon: "Phone",   color: C.blue    },
-  SMS:      { label: "SMS",      icon: "Message", color: C.indigo  },
-  EMAIL:    { label: "Email",    icon: "Mail",    color: C.amber   },
-};
-
-// BHK_OPTIONS and CONTACT_OPTION_KEYS imported from constants.js
-
-// ─── Tiny helpers ──────────────────────────────────────────────────────────────
-function initials(name = "") {
-  return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("");
-}
-function nameHue(name = "") {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
-  return h;
-}
-
-// ─── Avatar ────────────────────────────────────────────────────────────────────
-// size and hsl colours are dynamic — kept inline; layout is in .sd-avatar
-function Avatar({ name, size = 36 }) {
-  const hue = nameHue(name);
+function TypePill({ type }) {
+  const owner = type !== "TENANT";
   return (
-    <div
-      className="sd-avatar"
-      style={{
-        width:      size,
-        height:     size,
-        background: `hsl(${hue},60%,88%)`,
-        color:      `hsl(${hue},60%,28%)`,
-        fontSize:   size * 0.38,
-        border:     `2px solid hsl(${hue},60%,76%)`,
-      }}
+    <span className={cn(
+      "inline-flex rounded-full px-1.5 py-px text-[11px] font-medium ring-1 ring-inset",
+      owner ? "bg-sky-50 text-sky-700 ring-sky-600/20" : "bg-violet-50 text-violet-700 ring-violet-600/20",
+    )}
     >
-      {initials(name) || "?"}
-    </div>
-  );
-}
-
-// ─── Pill ──────────────────────────────────────────────────────────────────────
-// bg / fg are passed as props — kept inline; shape is in .sd-pill
-function Pill({ label, bg, fg }) {
-  return (
-    <span className="sd-pill" style={{ background: bg, color: fg }}>
-      {label}
+      {owner ? "Owner" : "Tenant"}
     </span>
   );
 }
 
-// ─── Field wrapper ─────────────────────────────────────────────────────────────
-function Field({ label, required, wide, children }) {
+function InviteBadge({ status, className }) {
+  const invite = INVITE[status] || INVITE.PENDING;
   return (
-    <div className={wide ? "sd-field--wide" : "sd-field"}>
-      <label className={`sd-field-label ${CSS_T.subSection ? "" : ""}`} style={CSS_T.subSection}>
-        {label}
-        {required && <span className="sd-field-required">*</span>}
-      </label>
-      {children}
-    </div>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset", invite.pill, className)}>
+      <span className={cn("size-1.5 rounded-full", invite.dot)} aria-hidden="true" />
+      {invite.label}
+    </span>
   );
 }
 
-// ─── Add / Edit resident form (shared by both modes) ──────────────────────────
-function ResidentForm({ mode = "add", unitId, unitNumber, resident, societyId, onSuccess, onCancel }) {
-  const isEdit = mode === "edit";
-
-  const [form, setForm] = useState(isEdit ? {
-    name:              resident.name              || "",
-    phone:             resident.phone             || "",
-    email:             resident.email             || "",
-    aadhar_number:     resident.aadhar_number     || "",
-    preferred_contact: resident.preferred_contact || "WHATSAPP",
-    bhk:               resident.bhk               || "",
-    resident_type:     resident.resident_type     || "OWNER",
-    family_members:    resident.family_members    || 0,
-    maintenance_enabled: !!resident.maintenance_enabled,
-    maintenance_amount:  resident.maintenance_amount  ?? "",
-    maintenance_due_day: resident.maintenance_due_day ?? "",
-  } : {
-    name: "", phone: "", email: "", aadhar_number: "",
-    preferred_contact: "WHATSAPP", bhk: "", resident_type: "OWNER", family_members: 0,
-    maintenance_enabled: false, maintenance_amount: "", maintenance_due_day: "",
-  });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr]       = useState(null);
-
-  const up = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim())  { setErr("Name is required.");  return; }
-    if (!form.phone.trim()) { setErr("Phone number is required."); return; }
-    const phoneErr = validatePhone(form.phone);
-    if (phoneErr) { setErr(phoneErr); return; }
-    const emailErr = validateEmail(form.email);
-    if (emailErr) { setErr(emailErr); return; }
-    setSaving(true); setErr(null);
-    try {
-      const data = isEdit
-        ? await api.onboarding.updateResident(societyId, resident.id, form)
-        : await api.onboarding.addUnitResident(societyId, unitId, form);
-      onSuccess(data.resident);
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+/** A resident in the unit sheet (3D view). The list view uses ResidentRow. */
+function ResidentItem({ r, onEdit, onDelete }) {
+  const meta = [
+    r.phone,
+    r.email,
+    r.preferred_contact && `prefers ${CONTACT_LABEL[r.preferred_contact] || r.preferred_contact}`,
+    r.family_members > 0 && plural(r.family_members, "family member"),
+  ].filter(Boolean).join(" · ");
 
   return (
-    <form className={`sd-add-form${isEdit ? " sd-edit-form" : ""}`} onSubmit={submit}>
-      <div className="sd-add-form-title" style={CSS_T.subSection}>
-        <Icon iconName={isEdit ? "Edit" : "AddFriend"} styles={{ root: { fontSize: 14 } }} />
-        {isEdit ? `Editing: ${resident.name}` : `Add Resident to Unit ${unitNumber}`}
-      </div>
-
-      {/* Row 1: Name · Phone · Type */}
-      <div className="sd-form-row">
-        <Field label="Full Name" required wide>
-          <input className="sd-input" placeholder="e.g. Ramesh Kumar" value={form.name} onChange={up("name")} autoFocus />
-        </Field>
-        <Field label="Phone" required>
-          <input className="sd-input" placeholder="9876543210" value={form.phone} onChange={up("phone")} />
-        </Field>
-        <Field label="Resident Type">
-          <select className="sd-input" value={form.resident_type} onChange={up("resident_type")}>
-            <option value="OWNER">Owner</option>
-            <option value="TENANT">Tenant</option>
-          </select>
-        </Field>
-      </div>
-
-      {/* Row 2: Email · Aadhar · Preferred contact */}
-      <div className="sd-form-row">
-        <Field label="Email" wide>
-          <input className="sd-input" placeholder="email@example.com" type="email" value={form.email} onChange={up("email")} />
-        </Field>
-        <Field label="Aadhar Number">
-          <input className="sd-input" placeholder="XXXX XXXX XXXX" value={form.aadhar_number} onChange={up("aadhar_number")} />
-        </Field>
-        <Field label="Preferred Contact">
-          <select className="sd-input" value={form.preferred_contact} onChange={up("preferred_contact")}>
-            {CONTACT_OPTION_KEYS.map((c) => (
-              <option key={c} value={c}>{CONTACT_META[c].label}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      {/* Row 3: BHK · Family members */}
-      <div className="sd-form-row sd-form-row--last">
-        <Field label="House Size / BHK">
-          <select className="sd-input" value={form.bhk} onChange={up("bhk")}>
-            <option value="">— Select BHK —</option>
-            {BHK_OPTIONS.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
-        </Field>
-        <Field label="Family Members">
-          <input
-            className="sd-input"
-            type="number" min={0} max={20}
-            value={form.family_members}
-            onChange={(e) => setForm((f) => ({ ...f, family_members: Number(e.target.value) }))}
-          />
-        </Field>
-        <div className="sd-field--spacer" />
-      </div>
-
-      {/* Row 4: Maintenance */}
-      <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 14, marginTop: 4 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: form.maintenance_enabled ? 12 : 0 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
-            <input
-              type="checkbox"
-              checked={!!form.maintenance_enabled}
-              onChange={(e) => setForm((f) => ({ ...f, maintenance_enabled: e.target.checked }))}
-              style={{ width: 16, height: 16, accentColor: "#3b82f6", cursor: "pointer" }}
-            />
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#1e293b" }}>Collect Monthly Maintenance</span>
-          </label>
-          {!form.maintenance_enabled && (
-            <span style={{ fontSize: 12, color: "#94a3b8" }}>— toggle to set amount &amp; due date</span>
-          )}
+    <li className="flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2.5">
+      <NameAvatar name={r.name} className="size-9 text-xs" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{r.name}</span>
+          <TypePill type={r.resident_type} />
+          {r.bhk && <span className="text-[11px] text-muted-foreground">{r.bhk}</span>}
         </div>
-        {form.maintenance_enabled && (
-          <div className="sd-form-row">
-            <Field label="Monthly Amount (₹)" required>
-              <input
-                className="sd-input"
-                type="number" min={1}
-                placeholder="e.g. 2500"
-                value={form.maintenance_amount}
-                onChange={(e) => setForm((f) => ({ ...f, maintenance_amount: e.target.value }))}
-              />
-            </Field>
-            <Field label="Due Day of Month" required>
-              <select
-                className="sd-input"
-                value={form.maintenance_due_day}
-                onChange={(e) => setForm((f) => ({ ...f, maintenance_due_day: e.target.value }))}
-              >
-                <option value="">— Select day —</option>
-                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-            </Field>
-            <div className="sd-field--spacer" />
-          </div>
-        )}
+        <p className="truncate text-xs text-muted-foreground tabular-nums">{meta || "No contact details"}</p>
       </div>
-
-      {err && <div className="sd-form-error">{err}</div>}
-
-      <div className="sd-form-actions">
-        <button type="submit" className="sd-btn-primary" disabled={saving}>
-          {saving
-            ? <><Spinner size={SpinnerSize.xSmall} styles={{ root: { marginRight: 4 } }} />Saving…</>
-            : isEdit
-              ? <><Icon iconName="Save" styles={{ root: { fontSize: 12 } }} /> Save Changes</>
-              : "Add Resident"}
-        </button>
-        <button type="button" className="sd-btn-cancel" onClick={onCancel}>Cancel</button>
+      <InviteBadge status={r.invitation_status} className="hidden sm:inline-flex" />
+      <div className="flex shrink-0">
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => onEdit(r)} aria-label={`Edit ${r.name}`}>
+          <Pencil aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={() => onDelete(r)} aria-label={`Remove ${r.name}`}>
+          <Trash2 aria-hidden="true" />
+        </Button>
       </div>
-    </form>
+    </li>
   );
 }
 
-// ─── Resident card ─────────────────────────────────────────────────────────────
-function ResidentCard({ resident, onEdit, onDelete }) {
-  const statusMeta  = STATUS_META[resident.invitation_status]    || STATUS_META.PENDING;
-  const typeMeta    = RESIDENT_TYPE_META[resident.resident_type] || RESIDENT_TYPE_META.OWNER;
-  const contactMeta = CONTACT_META[resident.preferred_contact]   || CONTACT_META.WHATSAPP;
-
+/** The unit sheet's body: its residents, and an Add button while a slot is free. */
+function UnitPanel({ unit, residents, onAdd, onEdit, onDelete }) {
+  const full = ["OWNER", "TENANT"].every((t) => residents.some((r) => r.resident_type === t));
   return (
-    <div className="sd-resident-card">
-      <Avatar name={resident.name} />
-
-      <div className="sd-resident-name-col">
-        <div className="sd-resident-name" style={CSS_T.subSection}>{resident.name}</div>
-        <div className="sd-resident-pills">
-          <Pill label={typeMeta.label} bg={typeMeta.bg} fg={typeMeta.fg} />
-          {resident.bhk && <Pill label={resident.bhk} bg="#f1f5f9" fg="#475569" />}
-        </div>
-      </div>
-
-      <div className="sd-resident-contact">
-        {resident.phone && (
-          <div className="sd-resident-contact-row">
-            <Icon iconName="Phone" styles={{ root: { fontSize: 11 } }} />
-            <span className="sd-resident-phone">{resident.phone}</span>
-          </div>
-        )}
-        {resident.email && (
-          <div className="sd-resident-contact-row">
-            <Icon iconName="Mail" styles={{ root: { fontSize: 11 } }} />
-            <span className="sd-resident-email">{resident.email}</span>
-          </div>
+    // grid-cols-[minmax(0,1fr)]: let long contact lines truncate instead of
+    // widening the column past its container
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">{residents.length ? plural(residents.length, "resident") : "Vacant"}</span>
+        {!full && (
+          <Button variant="ghost" size="xs" className="ml-auto text-brand-navy hover:text-brand-navy" onClick={() => onAdd(unit)}>
+            <Plus aria-hidden="true" />
+            Add resident
+          </Button>
         )}
       </div>
-
-      <div className="sd-resident-preferred">
-        <Icon iconName={contactMeta.icon} styles={{ root: { fontSize: 13, color: contactMeta.color } }} />
-        {contactMeta.label}
-      </div>
-
-      {resident.family_members > 0 && (
-        <div className="sd-resident-family">
-          <Icon iconName="Family" styles={{ root: { fontSize: 13 } }} />
-          {resident.family_members}
-        </div>
-      )}
-
-      <div className="sd-resident-status">
-        <div className="sd-resident-status-dot" style={{ background: statusMeta.dot }} />
-        <Pill label={statusMeta.label} bg={statusMeta.bg} fg={statusMeta.fg} />
-      </div>
-
-      <div className="sd-resident-actions">
-        <button
-          className="sd-resident-action-btn sd-resident-action-btn--edit"
-          onClick={onEdit}
-          title="Edit resident"
-        >
-          <Icon iconName="Edit" styles={{ root: { fontSize: 11 } }} />
-        </button>
-        <button
-          className="sd-resident-action-btn sd-resident-action-btn--delete"
-          onClick={onDelete}
-          title="Remove resident"
-        >
-          <Icon iconName="Delete" styles={{ root: { fontSize: 11 } }} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ─── Unit block ────────────────────────────────────────────────────────────────
-function UnitBlock({ unit, residentMap, societyId, onResidentAdded, onResidentUpdated, onResidentDeleted, pendingAdd }) {
-  const [showForm,   setShowForm]   = useState(false);
-  const [editingId,  setEditingId]  = useState(null);
-  const [deleteId,   setDeleteId]   = useState(null);
-  const [deleting,   setDeleting]   = useState(false);
-  const formRef = useRef(null);
-  const residents = residentMap[unit.id] || [];
-
-  const toggleForm = (open) => {
-    setShowForm(open);
-    if (open) setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
-  };
-
-  // Unit picked in the structure preview → open this unit's add form and scroll
-  // to it. The delay outruns the floor accordion's 320ms expand so the target
-  // has its final position before we scroll.
-  useEffect(() => {
-    if (!pendingAdd || pendingAdd.unitId !== unit.id) return;
-    setShowForm(true);
-    setEditingId(null);
-    setDeleteId(null);
-    const t = setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 400);
-    return () => clearTimeout(t);
-  }, [pendingAdd, unit.id]);
-
-  const handleAdded = (newResident) => {
-    onResidentAdded(unit.id, newResident);
-    toggleForm(false);
-  };
-
-  const handleEditClick = (residentId) => {
-    setEditingId((prev) => (prev === residentId ? null : residentId));
-    setDeleteId(null);
-  };
-
-  const handleDeleteClick = (residentId) => {
-    setDeleteId((prev) => (prev === residentId ? null : residentId));
-    setEditingId(null);
-  };
-
-  const handleConfirmDelete = async (residentId) => {
-    setDeleting(true);
-    try {
-      await api.onboarding.deleteResident(societyId, residentId);
-      onResidentDeleted(unit.id, residentId);
-      setDeleteId(null);
-    } catch (e) {
-      console.error("Delete resident error:", e);
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  return (
-    <div className="sd-unit-block">
-      {/* Unit label row */}
-      <div className="sd-unit-label-row">
-        <div className="sd-unit-badge">{unit.unit_number}</div>
-        <div className="sd-unit-divider" />
-        <span className="sd-unit-count">
-          {residents.length === 0 ? "Vacant" : `${residents.length} resident${residents.length !== 1 ? "s" : ""}`}
-        </span>
-        {residents.length > 0 && (
-          <button
-            onClick={() => { toggleForm(!showForm); setEditingId(null); setDeleteId(null); }}
-            className={`sd-unit-add-btn ${showForm ? "sd-unit-add-btn--cancel" : "sd-unit-add-btn--add"}`}
-          >
-            <Icon iconName={showForm ? "Cancel" : "Add"} styles={{ root: { fontSize: 9 } }} />
-            {showForm ? "Cancel" : "Add Resident"}
-          </button>
-        )}
-      </div>
-
-      {/* Existing residents */}
       {residents.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
-          {residents.map((r) => (
-            <div key={r.id}>
-              <ResidentCard
-                resident={r}
-                onEdit={() => handleEditClick(r.id)}
-                onDelete={() => handleDeleteClick(r.id)}
-              />
-
-              {/* Delete confirmation strip */}
-              {deleteId === r.id && (
-                <div className="sd-delete-confirm">
-                  <Icon iconName="Warning" styles={{ root: { fontSize: 14, color: "#f43f5e" } }} />
-                  <span>Remove <strong>{r.name}</strong> from this unit?</span>
-                  <button
-                    className="sd-btn-danger"
-                    onClick={() => handleConfirmDelete(r.id)}
-                    disabled={deleting}
-                  >
-                    {deleting ? "Removing…" : "Yes, Remove"}
-                  </button>
-                  <button className="sd-btn-cancel" onClick={() => setDeleteId(null)}>
-                    Cancel
-                  </button>
-                </div>
-              )}
-
-              {/* Inline edit form */}
-              {editingId === r.id && (
-                <ResidentForm
-                  mode="edit"
-                  resident={r}
-                  societyId={societyId}
-                  onSuccess={(updated) => {
-                    onResidentUpdated(unit.id, updated);
-                    setEditingId(null);
-                  }}
-                  onCancel={() => setEditingId(null)}
-                />
-              )}
-            </div>
-          ))}
-        </div>
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          {residents.map((r) => <ResidentItem key={r.id} r={r} onEdit={(x) => onEdit(unit, x)} onDelete={(x) => onDelete(unit, x)} />)}
+        </ul>
       )}
+    </div>
+  );
+}
 
-      {/* Vacant placeholder */}
-      {residents.length === 0 && !showForm && (
-        <div className="sd-unit-vacant">
-          <span className="sd-unit-vacant-label">
-            <Icon iconName="Contact" styles={{ root: { color: "#cbd5e1", fontSize: 14 } }} />
-            No residents assigned yet
-          </span>
-          <button className="sd-unit-assign-btn" onClick={() => toggleForm(true)}>
-            <Icon iconName="Add" styles={{ root: { fontSize: 9, color: "#fff" } }} />
-            Assign Resident
-          </button>
+// ── List view ───────────────────────────────────────────────────────────────
+// One tower at a time, every floor open. Each occupied unit is a row of an
+// aligned table (unit | resident | contact | status | actions); a floor's
+// vacant units share one line of chips beneath it, each one a shortcut to Add.
+// Below @3xl the contact and status columns fold into the resident cell.
+
+const OCCUPANCY_FILTERS = [
+  { value: "all",      label: "All" },
+  { value: "occupied", label: "Occupied" },
+  { value: "vacant",   label: "Vacant" },
+];
+
+// Shared by the column header and every resident row so the columns line up
+// down the whole tower. The unit column sits outside it, at a fixed width.
+// Resident and contact are capped so they sit together; the spare width goes
+// to the actions column, which pins its buttons to the right edge.
+const ROW_COLS = "grid-cols-[minmax(0,1fr)_auto] @3xl/structure:grid-cols-[minmax(0,17rem)_minmax(0,17rem)_6.5rem_minmax(6rem,1fr)]";
+const UNIT_COL = "w-12 shrink-0 break-all @md/structure:w-16";
+
+const residentsIn = (t, residentMap) =>
+  (t.floors || []).reduce((n, f) => n + (f.units || []).reduce((m, u) => m + (residentMap[u.id]?.length || 0), 0), 0);
+
+function unitMatches(unit, residents, q) {
+  if (!q) return true;
+  if (String(unit.unit_number).toLowerCase().includes(q)) return true;
+  return residents.some((r) => [r.name, r.phone, r.email].some((v) => v && String(v).toLowerCase().includes(q)));
+}
+
+function ResidentRow({ r, addLabel, onAdd, onEdit, onDelete }) {
+  const invite = INVITE[r.invitation_status] || INVITE.PENDING;
+  const pref = r.preferred_contact && `prefers ${CONTACT_LABEL[r.preferred_contact] || r.preferred_contact}`;
+  const details = [r.bhk, r.family_members > 0 && plural(r.family_members, "family member")].filter(Boolean).join(" · ");
+  const contact = [r.email, pref].filter(Boolean).join(" · ");
+
+  return (
+    <div className={cn("grid items-center gap-x-4 py-2.5", ROW_COLS)}>
+      <div className="flex min-w-0 items-center gap-3">
+        <NameAvatar name={r.name} className="hidden size-8 text-xs @md/structure:flex" />
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-medium text-foreground">{r.name}</span>
+            <TypePill type={r.resident_type} />
+          </div>
+          {/* narrow: the phone and status columns are hidden, so carry them here */}
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground @3xl/structure:hidden">
+            {r.phone && <span className="truncate tabular-nums">{r.phone}</span>}
+            <span className={cn("size-1.5 shrink-0 rounded-full", invite.dot)} aria-hidden="true" />
+            <span className="shrink-0">{invite.label}</span>
+          </p>
+          {details && <p className="hidden truncate text-xs text-muted-foreground @3xl/structure:block">{details}</p>}
         </div>
-      )}
+      </div>
 
-      {/* Animated slide-down add form */}
-      <div
-        ref={formRef}
-        className="sd-unit-form-animate"
-        style={{ maxHeight: showForm ? "520px" : "0px", opacity: showForm ? 1 : 0 }}
-      >
-        {showForm && (
-          <ResidentForm
-            mode="add"
-            unitId={unit.id}
-            societyId={societyId}
-            unitNumber={unit.unit_number}
-            onSuccess={handleAdded}
-            onCancel={() => toggleForm(false)}
-          />
+      <div className="hidden min-w-0 @3xl/structure:block">
+        <p className="truncate text-sm text-foreground/90 tabular-nums">{r.phone || "No phone"}</p>
+        {contact && <p className="truncate text-xs text-muted-foreground" title={contact}>{contact}</p>}
+      </div>
+
+      <div className="hidden @3xl/structure:block">
+        <InviteBadge status={r.invitation_status} />
+      </div>
+
+      <div className="flex justify-end">
+        {onAdd && (
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-brand-navy" onClick={onAdd} aria-label={addLabel} title={addLabel}>
+            <UserRoundPlus aria-hidden="true" />
+          </Button>
         )}
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={onEdit} aria-label={`Edit ${r.name}`} title="Edit">
+          <Pencil aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label={`Remove ${r.name}`} title="Remove">
+          <Trash2 aria-hidden="true" />
+        </Button>
       </div>
     </div>
   );
 }
 
-// ─── Floor accordion ───────────────────────────────────────────────────────────
-function FloorRow({ floor, residentMap, societyId, onResidentAdded, onResidentUpdated, onResidentDeleted, defaultOpen = false, pendingAdd }) {
-  const [open, setOpen]   = useState(defaultOpen);
-  const contentRef        = useRef(null);
-
-  const totalResidents = (floor.units || []).reduce(
-    (s, u) => s + (residentMap[u.id]?.length || 0), 0,
-  );
-
-  const toggle = () => {
-    const el = contentRef.current;
-    if (!el) { setOpen((o) => !o); return; }
-    if (!open) {
-      el.style.height = el.scrollHeight + "px";
-      setTimeout(() => { if (el) el.style.height = "auto"; }, 320);
-      setOpen(true);
-    } else {
-      el.style.height = el.scrollHeight + "px";
-      el.getBoundingClientRect(); // force reflow
-      el.style.height = "0px";
-      setOpen(false);
-    }
-  };
-
-  // Expand when the structure preview targets a unit on this floor
-  useEffect(() => {
-    if (!pendingAdd || open) return;
-    if ((floor.units || []).some((u) => u.id === pendingAdd.unitId)) toggle();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingAdd]);
+/** An occupied unit: one row per resident, the unit number spanning them. */
+function UnitRow({ unit, residents, actions }) {
+  const types = residents.map((r) => r.resident_type);
+  // A unit holds one owner and one tenant; offer whichever slot is still free.
+  const free = !types.includes("OWNER") ? "owner" : !types.includes("TENANT") ? "tenant" : null;
 
   return (
-    <div className={`sd-floor-row${open ? " sd-floor-row--open" : ""}`}>
-      <button
-        onClick={toggle}
-        className={`sd-floor-toggle${open ? " sd-floor-toggle--open" : ""}`}
-      >
-        <span className={`sd-floor-chevron-wrap${open ? " sd-floor-chevron-wrap--open" : ""}`}>
-          <Icon iconName="ChevronRight" styles={{ root: {
-            fontSize: 10,
-            color: open ? "#fff" : C.slate,
-            transform: open ? "rotate(90deg)" : "rotate(0deg)",
-            transition: "transform 0.25s",
-            display: "block",
-          }}} />
+    <li id={`unit-${unit.id}`} className="flex gap-3 px-4 transition-colors hover:bg-muted/40 sm:px-6">
+      <div className={cn(UNIT_COL, "py-[15px]")}>
+        <span className="inline-flex rounded-md bg-brand-navy/8 px-1.5 py-0.5 font-mono text-xs font-semibold text-brand-navy">
+          {unit.unit_number}
         </span>
+      </div>
+      <div className="min-w-0 flex-1 divide-y divide-dashed">
+        {residents.map((r, i) => {
+          const addHere = i === 0 && free;
+          return (
+            <ResidentRow
+              key={r.id}
+              r={r}
+              addLabel={addHere ? `Add ${free} to unit ${unit.unit_number}` : undefined}
+              onAdd={addHere ? () => actions.onAdd(unit) : undefined}
+              onEdit={() => actions.onEdit(unit, r)}
+              onDelete={() => actions.onDelete(unit, r)}
+            />
+          );
+        })}
+      </div>
+    </li>
+  );
+}
 
-        <div className={`sd-floor-number-box${open ? " sd-floor-number-box--open" : ""}`}>
-          <span className={`sd-floor-number${open ? " sd-floor-number--open" : ""}`}>
-            {floor.floor_number}
+/** A floor's vacant units on one line; each chip opens Add for that unit. */
+function VacantRow({ units, onAdd }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-2.5 sm:px-6">
+      <span className={cn(UNIT_COL, "text-xs font-medium text-muted-foreground")}>Vacant</span>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+        {units.map((u) => (
+          <button
+            key={u.id}
+            type="button"
+            onClick={() => onAdd(u)}
+            aria-label={`Add a resident to unit ${u.unit_number}`}
+            title={`Add a resident to unit ${u.unit_number}`}
+            className="group/chip inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-input bg-card pr-1.5 pl-2 font-mono text-xs font-semibold text-foreground/70 transition-colors hover:border-brand-navy/40 hover:bg-brand-navy/5 hover:text-brand-navy focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {u.unit_number}
+            <Plus className="size-3.5 text-muted-foreground group-hover/chip:text-brand-navy" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+function FloorSection({ floor, units, residentMap, actions }) {
+  const all = floor.units || [];
+  const occupied = all.filter((u) => residentMap[u.id]?.length).length;
+  const shownOccupied = units.filter((u) => residentMap[u.id]?.length);
+  const shownVacant = units.filter((u) => !residentMap[u.id]?.length);
+  const headingId = `floor-${floor.id}`;
+  return (
+    <section aria-labelledby={headingId} className="border-t">
+      <header className="flex items-center gap-3 border-b bg-muted/50 px-4 py-1.5 sm:px-6">
+        <h3 id={headingId} className="text-xs font-semibold tracking-wide text-foreground/70 uppercase">
+          Floor {floor.floor_number}
+        </h3>
+        <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          {/* one tick per unit, filled when someone lives there */}
+          <span className="hidden gap-0.5 sm:flex" aria-hidden="true">
+            {all.map((u) => (
+              <span key={u.id} className={cn("h-2.5 w-1.5 rounded-[2px]", residentMap[u.id]?.length ? "bg-brand-navy/70" : "bg-foreground/10")} />
+            ))}
           </span>
-        </div>
-
-        <div className="sd-floor-info">
-          <div style={CSS_T.subSection}>Floor {floor.floor_number}</div>
-          <div style={{ ...CSS_T.caption, marginTop: 1 }}>
-            {(floor.units || []).length} unit{(floor.units || []).length !== 1 ? "s" : ""}
-            {totalResidents > 0 && ` · ${totalResidents} resident${totalResidents !== 1 ? "s" : ""}`}
-          </div>
-        </div>
-
-        {totalResidents > 0 && (
-          <div className={`sd-floor-resident-badge${open ? " sd-floor-resident-badge--open" : ""}`}>
-            {totalResidents} resident{totalResidents !== 1 ? "s" : ""}
-          </div>
-        )}
-      </button>
-
-      <div ref={contentRef} className="sd-floor-content" style={{ height: open ? "auto" : "0px" }}>
-        <div className="sd-floor-inner">
-          {(floor.units || []).length === 0 ? (
-            <div className="sd-floor-empty">No units on this floor.</div>
-          ) : (
-            (floor.units || []).map((unit) => (
-              <UnitBlock
-                key={unit.id}
-                unit={unit}
-                residentMap={residentMap}
-                societyId={societyId}
-                onResidentAdded={onResidentAdded}
-                onResidentUpdated={onResidentUpdated}
-                onResidentDeleted={onResidentDeleted}
-                pendingAdd={pendingAdd}
-              />
-            ))
-          )}
-        </div>
-      </div>
-    </div>
+          {occupied}/{all.length} occupied
+        </span>
+      </header>
+      <ul className="divide-y">
+        {shownOccupied.map((u) => <UnitRow key={u.id} unit={u} residents={residentMap[u.id]} actions={actions} />)}
+        {shownVacant.length > 0 && <VacantRow units={shownVacant} onAdd={actions.onAdd} />}
+      </ul>
+    </section>
   );
 }
 
-// ─── Tower card ────────────────────────────────────────────────────────────────
-// Gradient colours are index-based and selected-state is dynamic → kept inline
-function TowerCard({ tower, index, selected, onClick, residentMap }) {
-  const [a, b]       = TOWER_GRADIENTS[index % TOWER_GRADIENTS.length];
-  const totalUnits   = (tower.floors || []).reduce((s, f) => s + (f.units || []).length, 0);
-  const totalResidents = (tower.floors || []).reduce(
-    (s, f) => s + (f.units || []).reduce((us, u) => us + (residentMap[u.id]?.length || 0), 0), 0,
-  );
+function ListView({ towers, residentMap, actions }) {
+  const [towerIdx, setTowerIdx] = React.useState(0);
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState("all");
+  const tower = towers[towerIdx] || towers[0];
+
+  const q = query.trim().toLowerCase();
+  const filtering = Boolean(q) || filter !== "all";
+  const occupiedUnit = (u) => (residentMap[u.id]?.length || 0) > 0;
+  const passes = (u, f = filter) => {
+    if (f === "occupied" && !occupiedUnit(u)) return false;
+    if (f === "vacant" && occupiedUnit(u)) return false;
+    return unitMatches(u, residentMap[u.id] || [], q);
+  };
+  const unitsOf = (t) => (t?.floors || []).flatMap((f) => f.units || []);
+
+  const towerUnits = unitsOf(tower);
+  const total = towerUnits.length;
+  const occupied = towerUnits.filter(occupiedUnit).length;
+  const counts = Object.fromEntries(OCCUPANCY_FILTERS.map((f) => [f.value, towerUnits.filter((u) => passes(u, f.value)).length]));
+  const floors = (tower?.floors || [])
+    .map((f) => ({ floor: f, units: (f.units || []).filter((u) => passes(u)) }))
+    .filter((f) => f.units.length > 0);
+  const pct = total ? Math.round((occupied / total) * 100) : 0;
+
+  const clear = () => { setQuery(""); setFilter("all"); };
 
   return (
-    <button
-      onClick={onClick}
-      className="sd-tower-card"
-      style={{
-        background:    selected ? `linear-gradient(135deg,${a}22 0%,${b}22 100%)` : "#fff",
-        borderTop:     `4px solid ${a}`,
-        borderRight:   `1px solid ${selected ? `${a}55` : "#e2e8f0"}`,
-        borderBottom:  `1px solid ${selected ? `${a}55` : "#e2e8f0"}`,
-        borderLeft:    `1px solid ${selected ? `${a}55` : "#e2e8f0"}`,
-        boxShadow:     selected ? `0 12px 36px ${a}55` : "0 2px 8px rgba(15,23,42,0.06)",
-      }}
-    >
-      <div className="sd-tower-icon" style={{ background: selected ? `linear-gradient(145deg,${a}28,${b}28)` : "#f1f5f9" }}>
-        <span>🏢</span>
+    <div>
+      {/* Towers */}
+      <div className="overflow-x-auto">
+        <Tabs value={String(towerIdx)} onValueChange={(v) => setTowerIdx(Number(v))}>
+          <TabsList variant="underline" aria-label="Towers" className="px-4 pt-3 sm:px-6">
+            {towers.map((t, i) => {
+              const units = unitsOf(t);
+              const taken = units.filter(occupiedUnit).length;
+              const matches = units.filter((u) => passes(u)).length;
+              return (
+                <TabsTrigger
+                  key={t.id}
+                  value={String(i)}
+                  className="gap-2"
+                  title={filtering ? `${plural(matches, "matching unit")}` : `${taken} of ${units.length} homes occupied`}
+                >
+                  {/* accent colour is index-derived */}
+                  <span className="size-2 rounded-full" style={{ background: TOWER_ACCENTS[i % TOWER_ACCENTS.length][0] }} aria-hidden="true" />
+                  {t.name}
+                  <span className={cn(
+                    "rounded-full px-1.5 py-px text-[11px] font-medium tabular-nums",
+                    filtering && matches > 0 ? "bg-brand-navy text-white" : "bg-muted text-muted-foreground",
+                  )}
+                  >
+                    {filtering ? matches : `${taken}/${units.length}`}
+                  </span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
       </div>
 
-      <div className="sd-tower-info">
-        <div className="sd-tower-name" style={CSS_T.sectionHeader}>{tower.name}</div>
-        <div style={CSS_T.caption}>{(tower.floors || []).length} floor{(tower.floors || []).length !== 1 ? "s" : ""}</div>
-        <div style={{ ...CSS_T.caption, marginTop: 8 }}>{totalUnits} units · {totalResidents} residents</div>
+      {/* Occupancy + filters */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+        <div className="flex min-w-52 flex-1 items-center gap-3">
+          <div className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            {/* width is computed */}
+            <div className="h-full rounded-full bg-brand-navy" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground tabular-nums">{occupied} of {total}</span> homes occupied
+            {" · "}{plural(residentsIn(tower || {}, residentMap), "resident")}
+          </p>
+        </div>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="relative w-full sm:w-60">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Name, phone or unit"
+              aria-label="Search units and residents"
+              className="pr-8 pl-8"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <Tabs value={filter} onValueChange={setFilter}>
+            <TabsList aria-label="Show units">
+              {OCCUPANCY_FILTERS.map((f) => (
+                <TabsTrigger key={f.value} value={f.value} className="px-2.5">
+                  {f.label}
+                  <span className="text-xs font-normal text-muted-foreground tabular-nums">{counts[f.value]}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
       </div>
 
-      <div className="sd-tower-actions">
-        Details
-        {selected && <Icon iconName="CheckMark" styles={{ root: { fontSize: 14, color: a, marginTop: 6, display: "block" } }} />}
-      </div>
-    </button>
-  );
-}
-
-// ─── Unit focus modal ──────────────────────────────────────────────────────────
-// Opened by clicking a window in the 3D view. The body is the very same
-// UnitBlock the list view renders, so add / edit / delete behave identically in
-// both views and there is only one copy of that logic.
-function UnitFocusModal({ target, residentMap, societyId, onClose, onResidentAdded, onResidentUpdated, onResidentDeleted }) {
-  const { tower, floor, unit } = target;
-  const residents = residentMap[unit.id] || [];
-
-  // Arriving from a vacant unit, the click already said "assign a resident" —
-  // reuse UnitBlock's pendingAdd hook so the form is open on arrival instead of
-  // showing the empty state and asking for the same click a second time.
-  // Memoised on primitives: a fresh object every render would re-fire the effect
-  // and spring the form back open after the user cancelled it.
-  const pendingAdd = useMemo(
-    () => (target.addNow ? { unitId: unit.id } : null),
-    [target.addNow, unit.id],
-  );
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="sd-unit-overlay" onClick={onClose}>
-      <div className="sd-unit-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="sd-unit-modal-header">
-          <div className="sd-unit-modal-badge">{unit.unit_number}</div>
-          <div className="sd-unit-modal-titles">
-            <div className="sd-unit-modal-title">Unit {unit.unit_number}</div>
-            <div className="sd-unit-modal-sub">
-              {tower.name} · Floor {floor.floor_number} ·{" "}
-              {residents.length === 0
-                ? "Vacant"
-                : `${residents.length} resident${residents.length !== 1 ? "s" : ""}`}
+      {/* Units */}
+      {!tower || (tower.floors || []).length === 0 ? (
+        <p className="border-t p-6 text-center text-sm text-muted-foreground">No floors in {tower?.name || "this tower"}.</p>
+      ) : floors.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title={q ? `Nothing in ${tower.name} matches “${query.trim()}”` : `No ${filter} units in ${tower.name}`}
+          action={<Button variant="outline" size="sm" onClick={clear}>Clear filters</Button>}
+          className="border-t py-12"
+        >
+          {q ? "Try a name, phone number or unit number, or check another tower." : "Switch the filter or pick another tower."}
+        </EmptyState>
+      ) : (
+        <>
+          <div className="hidden gap-3 px-4 pb-2 text-xs font-medium text-muted-foreground sm:px-6 @3xl/structure:flex">
+            <span className={UNIT_COL}>Unit</span>
+            <div className={cn("grid flex-1 gap-x-4", ROW_COLS)}>
+              <span>Resident</span>
+              <span>Contact</span>
+              <span>Status</span>
+              <span className="sr-only">Actions</span>
             </div>
           </div>
-          <button className="ob-close-btn" onClick={onClose} title="Close">×</button>
-        </div>
-
-        <div className="sd-unit-modal-body">
-          <UnitBlock
-            unit={unit}
-            residentMap={residentMap}
-            societyId={societyId}
-            onResidentAdded={onResidentAdded}
-            onResidentUpdated={onResidentUpdated}
-            onResidentDeleted={onResidentDeleted}
-            pendingAdd={pendingAdd}
-          />
-        </div>
-      </div>
+          {floors.map(({ floor, units }) => (
+            <FloorSection key={floor.id} floor={floor} units={units} residentMap={residentMap} actions={actions} />
+          ))}
+        </>
+      )}
     </div>
   );
 }
 
-// ─── Stat tile ─────────────────────────────────────────────────────────────────
-// Icon colour and tint background are dynamic → kept inline
-function StatTile({ icon, value, label, color }) {
+// ── Header ──────────────────────────────────────────────────────────────────
+
+function Hero({ society, onContinue }) {
+  const type = SOCIETY_TYPE[society.society_type] || SOCIETY_TYPE.APARTMENT;
+  const status = onboardingStatus(society.onboarding_step);
+  const meta = [
+    society.address        && { icon: MapPin,     text: society.address },
+    society.contact_person && { icon: UserRound,  text: society.contact_person },
+    society.contact_phone  && { icon: Phone,      text: society.contact_phone, href: `tel:${society.contact_phone}` },
+    society.contact_email  && { icon: Mail,       text: society.contact_email, href: `mailto:${society.contact_email}` },
+  ].filter(Boolean);
+
   return (
-    <div className="sd-stat-tile">
-      <div className="sd-stat-icon" style={{ background: color + "18" }}>
-        <Icon iconName={icon} styles={{ root: { fontSize: 20, color } }} />
+    <section className="relative overflow-hidden rounded-2xl bg-brand-navy px-6 py-7 text-white shadow-sm sm:px-8">
+      <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-16 size-72 rounded-full bg-brand-yellow/20 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 right-40 size-72 rounded-full bg-brand-sky/30 blur-3xl" />
+      <div className="relative">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-md bg-white/12 px-2 py-0.5 font-mono font-semibold tracking-wide">{society.building_id}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 font-medium">
+            <type.icon className="size-3" aria-hidden="true" />
+            {type.label}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2 py-0.5 font-medium">
+            <span className={cn("size-1.5 rounded-full", status.dot)} aria-hidden="true" />
+            {status.label}
+          </span>
+        </div>
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{society.name}</h1>
+        {meta.length > 0 && (
+          <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-white/80">
+            {meta.map(({ icon: Icon, text, href }) => (
+              <li key={text} className="flex min-w-0 items-center gap-1.5">
+                <Icon className="size-3.5 shrink-0 text-brand-sky" aria-hidden="true" />
+                {href ? <a href={href} className="truncate hover:underline">{text}</a> : <span className="truncate">{text}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!status.done && (
+          <Button
+            className="mt-5 bg-brand-yellow font-semibold text-brand-navy shadow-none hover:bg-brand-yellow/90"
+            onClick={onContinue}
+          >
+            Continue setup
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        )}
       </div>
-      <div>
-        <div className="sd-stat-value">{value}</div>
-        <div style={{ ...CSS_T.caption, marginTop: 2 }}>{label}</div>
+    </section>
+  );
+}
+
+function SecretaryCard({ society, onReset, resetting }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <KeyRound className="size-[18px] text-brand-navy" aria-hidden="true" />
+          Secretary login
+        </CardTitle>
+        <CardDescription>The secretary signs in with the building ID. If the password is lost, generate a new temporary one.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Username</p>
+            <p className="truncate font-mono text-sm font-semibold text-foreground">{society.building_id}</p>
+          </div>
+          <Button variant="outline" onClick={onReset} disabled={resetting}>
+            {resetting ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />}
+            {resetting ? "Generating…" : "Reset password"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <Skeleton className="h-8 w-32" />
+      <Skeleton className="h-44 w-full rounded-2xl" />
+      <div className="grid grid-cols-2 gap-3 @4xl/page:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
       </div>
+      <Skeleton className="h-96 w-full rounded-xl" />
     </div>
   );
 }
 
-// ─── Main page ─────────────────────────────────────────────────────────────────
+// ── Page ────────────────────────────────────────────────────────────────────
+
 export function SocietyDetailPage() {
-  const { id }    = useParams();
-  const navigate  = useNavigate();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [confirm, confirmDialog] = useConfirm();
+  const [toast, showToast] = useShowToast();
 
-  const [society,       setSociety]       = useState(null);
-  const [towers,        setTowers]        = useState([]);
-  const [residentMap,   setResidentMap]   = useState({});
-  const [loading,       setLoading]       = useState(true);
-  const [error,         setError]         = useState(null);
-  const [selectedTower, setSelectedTower] = useState(null);
+  const [society,     setSociety]     = React.useState(null);
+  const [towers,      setTowers]      = React.useState([]);
+  const [residentMap, setResidentMap] = React.useState({});
+  const [loading,     setLoading]     = React.useState(true);
+  const [error,       setError]       = React.useState("");
 
-  // "3d" — orbitable model of the society; "list" — tower cards + floor accordion
-  const [viewMode,  setViewMode]  = useState("3d");
-  const [focusUnit, setFocusUnit] = useState(null);   // { tower, floor, unit, addNow }
+  const [viewMode, setViewMode]       = React.useState("3d");
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [unitSheet, setUnitSheet]     = React.useState(null);  // { tower, floor, unit } from the 3D model
+  const [unitSheetOpen, setUnitSheetOpen] = React.useState(false);
+  const [dialog, setDialog]           = React.useState(null);  // { unit, place, resident }
+  const [dialogOpen, setDialogOpen]   = React.useState(false);
 
-  // Structure preview
-  const [previewOpen, setPreviewOpen] = useState(false);
-  // { unitId, key } — key makes each click a fresh object so re-picking the same
-  // unit still re-triggers the effects downstream
-  const [pendingAdd,  setPendingAdd]  = useState(null);
+  const [resetting, setResetting]     = React.useState(false);
+  const [resetCreds, setResetCreds]   = React.useState(null);
+  const [credsOpen, setCredsOpen]     = React.useState(false);
 
-  // Secretary password reset
-  const [resetCredsLoading, setResetCredsLoading] = useState(false);
-  const [resetCreds,        setResetCreds]        = useState(null);
-  const [credsModalOpen,    setCredsModalOpen]    = useState(false);
-
-  const load = useCallback(async () => {
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
-      setLoading(true); setError(null);
       const [detail, residentsData] = await Promise.all([
         api.onboarding.getSociety(id),
         api.onboarding.getResidents(id).catch(() => ({ residents: [] })),
       ]);
-
       const map = {};
-      for (const r of residentsData.residents || []) {
-        if (!map[r.unit_id]) map[r.unit_id] = [];
-        map[r.unit_id].push(r);
-      }
+      for (const r of residentsData.residents || []) (map[r.unit_id] ||= []).push(r);
       setSociety(detail.society);
       setTowers(detail.towers || []);
       setResidentMap(map);
     } catch (err) {
-      setError(err.message);
+      setError(getErrMsg(err, "Couldn't load this society."));
     } finally {
       setLoading(false);
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
-  const handleResetSecretaryPassword = async () => {
-    if (!id) return;
-    setResetCredsLoading(true);
-    try {
-      const data = await api.onboarding.resetSecretaryPassword(id);
-      if (data.secretaryCredentials) {
-        setResetCreds(data.secretaryCredentials);
-        setCredsModalOpen(true);
-      }
-    } catch { /* ignore */ } finally {
-      setResetCredsLoading(false);
-    }
+  // unit id → { tower, floor, unit }, for labels and click-throughs
+  const unitIndex = React.useMemo(() => {
+    const m = {};
+    towers.forEach((tower) => (tower.floors || []).forEach((floor) => (floor.units || []).forEach((unit) => {
+      m[unit.id] = { tower, floor, unit };
+    })));
+    return m;
+  }, [towers]);
+  const placeOf = (unit) => {
+    const at = unitIndex[unit.id];
+    return at ? `${at.tower.name} · Floor ${at.floor.floor_number}` : "";
   };
 
-  const handleResidentAdded = useCallback((unitId, newResident) => {
-    setResidentMap((prev) => ({ ...prev, [unitId]: [...(prev[unitId] || []), newResident] }));
+  // ── Resident actions ──────────────────────────────────────────────────────
+
+  const openAdd = React.useCallback((unit) => {
+    setDialog({ unit, resident: null });
+    setDialogOpen(true);
+  }, []);
+  const openEdit = React.useCallback((unit, resident) => {
+    setDialog({ unit, resident });
+    setDialogOpen(true);
   }, []);
 
-  const handleResidentUpdated = useCallback((unitId, updatedResident) => {
-    setResidentMap((prev) => ({
-      ...prev,
-      [unitId]: (prev[unitId] || []).map((r) => r.id === updatedResident.id ? updatedResident : r),
-    }));
-  }, []);
+  const onSaved = (resident) => {
+    const unitId = dialog.unit.id;
+    setResidentMap((prev) => {
+      const list = prev[unitId] || [];
+      const next = dialog.resident
+        ? list.map((r) => (r.id === resident.id ? { ...r, ...resident } : r))
+        : [...list, resident];
+      return { ...prev, [unitId]: next };
+    });
+    showToast(dialog.resident ? `${resident.name} updated.` : `${resident.name} added to unit ${dialog.unit.unit_number}.`);
+  };
 
-  const handleResidentDeleted = useCallback((unitId, residentId) => {
-    setResidentMap((prev) => ({
-      ...prev,
-      [unitId]: (prev[unitId] || []).filter((r) => r.id !== residentId),
-    }));
-  }, []);
+  const removeResident = React.useCallback(async (unit, r) => {
+    const ok = await confirm({
+      title: `Remove ${r.name}?`,
+      description: `They'll be taken off unit ${unit.unit_number} and lose access to the resident portal. This can't be undone.`,
+      confirmText: "Remove",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api.onboarding.deleteResident(id, r.id);
+      setResidentMap((prev) => ({ ...prev, [unit.id]: (prev[unit.id] || []).filter((x) => x.id !== r.id) }));
+      showToast(`${r.name} removed.`);
+    } catch (err) {
+      showToast(getErrMsg(err, "Couldn't remove the resident."));
+    }
+  }, [confirm, id, showToast]);
 
-  // StructurePreviewModal speaks the onboarding wizard's shape — towers hold
-  // plain unit-number strings and residents carry (tower_idx, unit_number).
-  // Flatten this page's nested unit objects / id-keyed resident map into that,
-  // keeping a "towerIdx:unitNumber" → unit id index for the click-through.
-  const preview = useMemo(() => {
+  const actions = React.useMemo(
+    () => ({ onAdd: openAdd, onEdit: openEdit, onDelete: removeResident }),
+    [openAdd, openEdit, removeResident],
+  );
+
+  // A window in the 3D model: straight to Add for an empty home, else the unit sheet.
+  const onWindowClick = (tower, floor, unit, intent) => {
+    if (intent === "add") { openAdd(unit); return; }
+    setUnitSheet({ tower, floor, unit });
+    setUnitSheetOpen(true);
+  };
+
+  // ── Structure preview ─────────────────────────────────────────────────────
+
+  // StructurePreviewModal speaks the wizard's shape (plain unit numbers,
+  // residents keyed by tower_idx); flatten into it, keeping a way back to ids.
+  const preview = React.useMemo(() => {
     const unitIdByKey = {};
     const flatResidents = [];
     const flatTowers = towers.map((tower, ti) => ({
@@ -787,12 +656,7 @@ export function SocietyDetailPage() {
         units: (floor.units || []).map((u) => {
           unitIdByKey[`${ti}:${u.unit_number}`] = u.id;
           for (const r of residentMap[u.id] || []) {
-            flatResidents.push({
-              tower_idx:   ti,
-              unit_number: u.unit_number,
-              name:        r.name,
-              phone:       r.phone,
-            });
+            flatResidents.push({ tower_idx: ti, unit_number: u.unit_number, name: r.name, phone: r.phone });
           }
           return u.unit_number;
         }),
@@ -801,313 +665,180 @@ export function SocietyDetailPage() {
     return { towers: flatTowers, residents: flatResidents, unitIdByKey };
   }, [towers, residentMap]);
 
-  // Empty unit clicked in the preview → hand off to whichever view is showing:
-  // the 3D model opens the unit modal, the list jumps to that unit in the tree
-  // with its add-resident form already open.
-  const handlePreviewUnitClick = (towerIdx, floorIdx, unitNumber) => {
+  const onPreviewUnit = (towerIdx, _floorIdx, unitNumber) => {
     const unitId = preview.unitIdByKey[`${towerIdx}:${unitNumber}`];
     setPreviewOpen(false);
-    if (!unitId) return;
-
-    if (viewMode === "3d") {
-      const tower = towers[towerIdx];
-      const floor = (tower?.floors || [])[floorIdx];
-      const unit  = (floor?.units || []).find((u) => u.id === unitId);
-      if (tower && floor && unit) setFocusUnit({ tower, floor, unit });
-      return;
-    }
-    setSelectedTower(towerIdx);
-    setPendingAdd({ unitId, key: Date.now() });
+    const at = unitIndex[unitId];
+    if (at) openAdd(at.unit);
   };
 
-  if (loading) {
+  // ── Secretary password ────────────────────────────────────────────────────
+
+  const resetSecretary = async () => {
+    const ok = await confirm({
+      title: "Reset the secretary's password?",
+      description: "Their current password stops working at once. You'll get a new temporary password to hand over.",
+      confirmText: "Reset password",
+    });
+    if (!ok) return;
+    setResetting(true);
+    try {
+      const data = await api.onboarding.resetSecretaryPassword(id);
+      if (data.secretaryCredentials) { setResetCreds(data.secretaryCredentials); setCredsOpen(true); }
+    } catch (err) {
+      showToast(getErrMsg(err, "Couldn't reset the password."));
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  if (loading && !society) return <PageSkeleton />;
+
+  if (!society) {
     return (
-      <Stack horizontalAlign="center" styles={{ root: { paddingTop: 80 } }}>
-        <Spinner size={SpinnerSize.large} label="Loading society…" />
-      </Stack>
-    );
-  }
-  if (error || !society) {
-    return (
-      <Stack tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 32 } }}>
-        <MessageBar messageBarType={MessageBarType.error}>{error || "Society not found"}</MessageBar>
-        <DefaultButton text="Back" iconProps={{ iconName: "Back" }} onClick={() => navigate("/onboarding")} />
-      </Stack>
+      <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+        <Button variant="ghost" size="sm" asChild className="w-fit">
+          <Link to="/onboarding"><ArrowLeft aria-hidden="true" /> All societies</Link>
+        </Button>
+        <ErrorBanner message={error || "Society not found."} onRetry={load} />
+      </div>
     );
   }
 
-  const typeMeta       = SOCIETY_TYPE_META[society.society_type] || SOCIETY_TYPE_META.APARTMENT;
-  const totalUnits     = towers.reduce((s, t) => s + t.floors.reduce((fs, f) => fs + (f.units || []).length, 0), 0);
-  const totalResidents = Object.values(residentMap).reduce((s, arr) => s + arr.length, 0);
-  const activeTower    = selectedTower !== null ? towers[selectedTower] : null;
-  const stepLabel      = society.onboarding_step >= 3 ? "Complete" : society.onboarding_step === 2 ? "Structure Ready" : "Basic Info Only";
-  const stepColor      = society.onboarding_step >= 3 ? C.green : society.onboarding_step === 2 ? C.blue : C.amber;
-  const stepTextColor  = stepColor === C.green ? "#6ee7b7" : stepColor === C.blue ? "#93c5fd" : "#fcd34d";
+  const totalUnits = towers.reduce((n, t) => n + unitsIn(t), 0);
+  const totalFloors = towers.reduce((n, t) => n + (t.floors || []).length, 0);
+  const totalResidents = Object.values(residentMap).reduce((n, list) => n + list.length, 0);
+  const occupied = Object.values(residentMap).filter((list) => list.length > 0).length;
 
-  const towerGrad = TOWER_GRADIENTS[(selectedTower ?? 0) % TOWER_GRADIENTS.length];
+  const sheetUnit = unitSheet?.unit;
+  const dialogTaken = dialog
+    ? (residentMap[dialog.unit.id] || []).filter((r) => r.id !== dialog.resident?.id).map((r) => r.resident_type)
+    : [];
 
   return (
-    <Stack tokens={{ childrenGap: 20 }}>
-      {/* ── Hero header ─────────────────────────────────────────────────────── */}
-      <div className="sd-hero">
-        <div className="sd-hero-orb sd-hero-orb--1" />
-        <div className="sd-hero-orb sd-hero-orb--2" />
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <Button variant="ghost" size="sm" asChild className="-mb-2 w-fit text-muted-foreground">
+        <Link to="/onboarding"><ArrowLeft aria-hidden="true" /> All societies</Link>
+      </Button>
 
-        <div className="sd-hero-body">
-          <div className="sd-hero-header-row">
-            <div className="sd-hero-chips">
-              <button
-                className="sd-hero-back-btn"
-                onClick={() => navigate("/onboarding")}
-                title="Back to Onboarding"
-              >
-                <Icon iconName="Back" styles={{ root: { fontSize: 13, color: "rgba(255,255,255,0.85)" } }} />
-              </button>
+      <Hero society={society} onContinue={() => navigate(`/onboarding/new?societyId=${id}&step=${(society.onboarding_step || 1) + 1}`)} />
 
-              <div className="sd-hero-building-id">{society.building_id}</div>
+      <ErrorBanner message={error} onRetry={load} />
 
-              <button
-                className="sd-hero-action-btn"
-                onClick={handleResetSecretaryPassword}
-                disabled={resetCredsLoading}
-                title="Generate a new secretary login password"
-              >
-                <Icon iconName="Permissions" styles={{ root: { fontSize: 12, color: "inherit" } }} />
-                {resetCredsLoading ? "Generating…" : "Reset Secretary Password"}
-              </button>
+      <section aria-label="Society at a glance" className="grid grid-cols-2 gap-3 @lg/page:gap-4 @4xl/page:grid-cols-4">
+        <StatCard icon={Building2} tone="navy"    label="Towers"    value={towers.length} />
+        <StatCard icon={Layers}    tone="sky"     label="Floors"    value={totalFloors} />
+        <StatCard icon={House}     tone="violet"  label="Units"     value={totalUnits} hint={totalUnits ? `${occupied} with residents` : undefined} />
+        <StatCard icon={Users}     tone="emerald" label="Residents" value={totalResidents} />
+      </section>
 
-              <div className="sd-hero-type-badge">
-                <Icon iconName={typeMeta.icon} styles={{ root: { fontSize: 12 } }} />
-                {typeMeta.label}
-              </div>
-
-              <div
-                className="sd-hero-step-badge"
-                style={{
-                  background:  stepColor + "33",
-                  border:      `1px solid ${stepColor}66`,
-                  color:       stepTextColor,
-                }}
-              >
-                <div className="sd-hero-step-dot" />
-                {stepLabel}
-              </div>
+      <Card className="@container/structure gap-0 overflow-hidden py-0">
+        <CardHeader className="border-b py-5">
+          {/* Not CardAction: its fixed second column squeezed the description
+              to a word per line on a phone. This row wraps the controls under
+              the title once the two no longer fit side by side. */}
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div className="grid min-w-56 flex-1 gap-1.5">
+              <CardTitle className="text-base">Towers and homes</CardTitle>
+              <CardDescription>
+                {viewMode === "3d" ? "Each window is a home. Click one to manage who lives there." : "Every unit in a tower, floor by floor. Search or filter to find a home."}
+              </CardDescription>
             </div>
-          </div>
-
-          <div className="sd-hero-name">{society.name}</div>
-
-          <div className="sd-hero-meta">
-            {society.address && (
-              <div className="sd-hero-meta-item">
-                <Icon iconName="Location" styles={{ root: { fontSize: 14, color: "#93c5fd" } }} />
-                {society.address}
-              </div>
-            )}
-            {society.contact_person && (
-              <div className="sd-hero-meta-item">
-                <Icon iconName="Contact" styles={{ root: { fontSize: 14, color: "#93c5fd" } }} />
-                {society.contact_person}
-              </div>
-            )}
-            {society.contact_phone && (
-              <div className="sd-hero-meta-item">
-                <Icon iconName="Phone" styles={{ root: { fontSize: 14, color: "#93c5fd" } }} />
-                {society.contact_phone}
-              </div>
-            )}
-            {society.contact_email && (
-              <div className="sd-hero-meta-item">
-                <Icon iconName="Mail" styles={{ root: { fontSize: 14, color: "#93c5fd" } }} />
-                {society.contact_email}
+            {towers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Tabs value={viewMode} onValueChange={setViewMode}>
+                  <TabsList aria-label="View">
+                    <TabsTrigger value="3d" className="px-3"><Box aria-hidden="true" /> 3D</TabsTrigger>
+                    <TabsTrigger value="list" className="px-3"><List aria-hidden="true" /> List</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button variant="outline" size="sm" onClick={() => setPreviewOpen(true)} title="Every unit at a glance, and which still need a resident">
+                  <ScanEye aria-hidden="true" />
+                  Preview
+                </Button>
               </div>
             )}
           </div>
-        </div>
-      </div>
+        </CardHeader>
 
-      {/* ── Stats ───────────────────────────────────────────────────────────── */}
-      <div className="sd-stats-row">
-        <StatTile icon="CityNext"  value={towers.length}   label="Towers"    color={C.blue}   />
-        <StatTile icon="MapLayers" value={towers.reduce((s, t) => s + (t.floors || []).length, 0)} label="Floors" color={C.indigo} />
-        <StatTile icon="Tiles"     value={totalUnits}       label="Units"     color="#8b5cf6"  />
-        <StatTile icon="People"    value={totalResidents}   label="Residents" color={C.green}  />
-      </div>
-
-      {/* ── Towers + floors ──────────────────────────────────────────────────── */}
-      {towers.length === 0 ? (
-        <div className="sd-empty-towers">
-          <Icon iconName="CityNext" styles={{ root: { fontSize: 36, color: "#e2e8f0", display: "block", margin: "0 auto 12px" } }} />
-          No tower structure configured yet.
-          <button className="sd-empty-towers-link" onClick={() => navigate(`/onboarding/new?societyId=${id}&step=2`)}>
-            Set up unit structure →
-          </button>
-        </div>
-      ) : (
-        <div className="sd-towers-wrap">
-          {/* Section header */}
-          <div className="sd-towers-header">
-            <Icon iconName="CityNext" styles={{ root: { color: C.blue, fontSize: 16 } }} />
-            <span style={CSS_T.sectionHeader}>Towers</span>
-            <span style={{ ...CSS_T.caption, marginLeft: 4 }}>
-              {viewMode === "3d"
-                ? "— click a window to manage that home"
-                : "— select a tower to explore floors & residents"}
-            </span>
-
-            <div className="sd-view-toggle">
-              <button
-                className={`sd-view-tab${viewMode === "3d" ? " sd-view-tab--on" : ""}`}
-                onClick={() => setViewMode("3d")}
-              >
-                <Icon iconName="CubeShape" styles={{ root: { fontSize: 12 } }} />
-                3D
-              </button>
-              <button
-                className={`sd-view-tab${viewMode === "list" ? " sd-view-tab--on" : ""}`}
-                onClick={() => setViewMode("list")}
-              >
-                <Icon iconName="BulletedList" styles={{ root: { fontSize: 12 } }} />
-                List
-              </button>
-            </div>
-
-            <button
-              className="sd-preview-btn"
-              onClick={() => setPreviewOpen(true)}
-              title="See every unit at a glance and spot the ones without residents"
-            >
-              <Icon iconName="View" styles={{ root: { fontSize: 12 } }} />
-              Preview Structure
-            </button>
-          </div>
-
-          {/* 3D model — every unit is a window; lit means occupied */}
-          {viewMode === "3d" && (
+        {towers.length === 0 ? (
+          <EmptyState
+            icon={Building2}
+            title="No unit structure yet"
+            action={
+              <Button onClick={() => navigate(`/onboarding/new?societyId=${id}&step=2`)}>
+                Set up unit structure
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            }
+          >
+            Add the towers, floors and units in the setup wizard. Residents are added to units.
+          </EmptyState>
+        ) : viewMode === "3d" ? (
+          <div className="p-4 sm:p-6">
             <Society3DView
               towers={towers}
               societyName={society.name}
               residentMap={residentMap}
-              selectedUnitId={focusUnit?.unit.id ?? null}
-              onUnitClick={(tower, floor, unit, intent) =>
-                setFocusUnit({ tower, floor, unit, addNow: intent === "add" })}
+              selectedUnitId={unitSheetOpen ? sheetUnit?.id ?? null : null}
+              onUnitClick={onWindowClick}
             />
-          )}
-
-          {/* Tower cards */}
-          {viewMode === "list" && (
-          <div className={`sd-towers-cards${activeTower ? " sd-towers-cards--bordered" : ""}`}>
-            {towers.map((tower, idx) => (
-              <TowerCard
-                key={tower.id}
-                tower={tower}
-                index={idx}
-                selected={selectedTower === idx}
-                onClick={() => setSelectedTower(idx)}
-                residentMap={residentMap}
-              />
-            ))}
           </div>
-          )}
+        ) : (
+          <ListView towers={towers} residentMap={residentMap} actions={actions} />
+        )}
+      </Card>
 
-          {/* Floor accordion */}
-          {viewMode === "list" && activeTower && (
-            <div className="sd-floors-panel">
-              <div className="sd-floors-panel-header">
-                <div
-                  className="sd-floors-tower-icon"
-                  style={{ background: `linear-gradient(135deg,${towerGrad[0]},${towerGrad[1]})` }}
-                >
-                  🏢
-                </div>
-                <div>
-                  <div style={CSS_T.sectionHeader}>{activeTower.name}</div>
-                  <div style={CSS_T.caption}>
-                    {(activeTower.floors || []).length} floor{(activeTower.floors || []).length !== 1 ? "s" : ""} ·{" "}
-                    {(activeTower.floors || []).reduce((s, f) => s + (f.units || []).length, 0)} units
-                  </div>
-                </div>
+      <div className="grid items-start gap-6 @4xl/page:grid-cols-2">
+        <SecretaryCard society={society} onReset={resetSecretary} resetting={resetting} />
+        <GuardAccountCard societyId={id} />
+      </div>
+
+      {/* Unit sheet: an occupied window in the 3D model */}
+      <Sheet open={unitSheetOpen} onOpenChange={setUnitSheetOpen}>
+        <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
+          {unitSheet && (
+            <>
+              <SheetHeader className="border-b p-6 pr-12">
+                <SheetTitle className="text-xl font-semibold tracking-tight">Unit {sheetUnit.unit_number}</SheetTitle>
+                <SheetDescription>{unitSheet.tower.name} · Floor {unitSheet.floor.floor_number}</SheetDescription>
+              </SheetHeader>
+              <div className="flex-1 overflow-y-auto p-6">
+                <UnitPanel unit={sheetUnit} residents={residentMap[sheetUnit.id] || []} {...actions} />
               </div>
-
-              {(activeTower.floors || []).length === 0 ? (
-                <div className="sd-floors-empty">No floors configured.</div>
-              ) : (
-                (activeTower.floors || []).map((floor, fi) => (
-                  <FloorRow
-                    key={floor.id}
-                    floor={floor}
-                    residentMap={residentMap}
-                    societyId={id}
-                    onResidentAdded={handleResidentAdded}
-                    onResidentUpdated={handleResidentUpdated}
-                    onResidentDeleted={handleResidentDeleted}
-                    defaultOpen={fi === 0}
-                    pendingAdd={pendingAdd}
-                  />
-                ))
-              )}
-            </div>
+            </>
           )}
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
 
-      {/* ── Unit Focus Modal (opened from the 3D model) ─────────────────── */}
-      {focusUnit && (
-        <UnitFocusModal
-          target={focusUnit}
-          residentMap={residentMap}
+      {dialog && (
+        <ResidentFormDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
           societyId={id}
-          onClose={() => setFocusUnit(null)}
-          onResidentAdded={handleResidentAdded}
-          onResidentUpdated={handleResidentUpdated}
-          onResidentDeleted={handleResidentDeleted}
+          unit={dialog.unit}
+          place={placeOf(dialog.unit)}
+          resident={dialog.resident}
+          takenTypes={dialogTaken}
+          onSaved={onSaved}
         />
       )}
 
-      {/* ── Structure Preview Modal ────────────────────────────────────── */}
       {previewOpen && (
         <StructurePreviewModal
           towers={preview.towers}
           residents={preview.residents}
           onClose={() => setPreviewOpen(false)}
-          onUnitClick={handlePreviewUnitClick}
+          onUnitClick={onPreviewUnit}
         />
       )}
 
-      {/* ── Reset Secretary Password Modal ─────────────────────────────── */}
-      <Dialog
-        hidden={!credsModalOpen}
-        onDismiss={() => setCredsModalOpen(false)}
-        dialogContentProps={{
-          type:  DialogType.normal,
-          title: "🔑  New Secretary Credentials",
-        }}
-        modalProps={{ isBlocking: true }}
-        minWidth={460}
-      >
-        <div style={{ marginBottom: 12, fontSize: 14, color: "#475569" }}>
-          A new temporary password has been generated. Share these with the society secretary — the password cannot be retrieved again.
-        </div>
-        <CredentialsBox username={resetCreds?.username} password={resetCreds?.tempPassword} />
-        <div style={{ marginTop: 10, fontSize: 12, color: "#16a34a" }}>
-          ⚠️  The secretary will be prompted to change this password on first login.
-        </div>
-        <DialogFooter>
-          <PrimaryButton
-            text="Done"
-            iconProps={{ iconName: "CheckMark" }}
-            onClick={() => setCredsModalOpen(false)}
-          />
-          <DefaultButton
-            text="Copy"
-            iconProps={{ iconName: "Copy" }}
-            onClick={() => {
-              const text = `Nexso Secretary Login\nUsername: ${resetCreds?.username}\nPassword: ${resetCreds?.tempPassword}`;
-              navigator.clipboard?.writeText(text);
-            }}
-          />
-        </DialogFooter>
-      </Dialog>
-    </Stack>
+      <SecretaryCredsDialog open={credsOpen} creds={resetCreds} isReset onDone={() => setCredsOpen(false)} />
+
+      {confirmDialog}
+      <Toast msg={toast} />
+    </div>
   );
 }

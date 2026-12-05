@@ -2,7 +2,7 @@ import * as React from "react";
 import { cn } from "cn";
 
 // Ticket lifecycle: OPEN → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED.
-// Hues match the legacy STATUS_COLORS in components/tickets/TicketShared.jsx.
+// The guide's status chips (guide/guideContent.js) use the same hues.
 export const TICKET_STATUS = {
   OPEN:        { label: "Open",        pill: "bg-rose-50 text-rose-700 ring-rose-600/15",          dot: "bg-rose-500" },
   ASSIGNED:    { label: "Assigned",    pill: "bg-amber-50 text-amber-800 ring-amber-600/20",       dot: "bg-amber-500" },

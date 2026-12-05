@@ -267,7 +267,7 @@ export function ResidentPolls() {
   const closedPolls = polls.filter((p) => !p.is_open);
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader title="Polls" description="Have your say on society decisions. One vote per resident." />
 
       <ErrorBanner message={error} onRetry={load} />

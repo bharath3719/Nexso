@@ -6,6 +6,7 @@
  *     groups={[{ label: "Tower A", options: [{ value: 12, label: "101", display: "Tower A · 101" }] }]} />
  *
  * `display` (optional) is what the closed trigger shows; it defaults to `label`.
+ * `description` (optional) is a muted second line in the list, and is searched too.
  * Values may be numbers; they come back exactly as given.
  */
 
@@ -72,11 +73,16 @@ export function Combobox({
                   <CommandItem
                     key={String(o.value)}
                     // cmdk matches on `value`; include the group so "B 201" finds Tower B's 201
-                    value={`${g.label ?? ""} ${o.display ?? o.label} ${o.value}`}
+                    value={`${g.label ?? ""} ${o.display ?? o.label} ${o.description ?? ""} ${o.value}`}
                     onSelect={() => { onValueChange(o.value); setOpen(false); }}
                   >
                     <Check className={cn("text-brand-navy", o.value === value ? "opacity-100" : "opacity-0")} aria-hidden="true" />
-                    {o.label}
+                    {o.description ? (
+                      <span className="grid min-w-0">
+                        <span className="truncate">{o.label}</span>
+                        <span className="truncate text-xs text-muted-foreground">{o.description}</span>
+                      </span>
+                    ) : o.label}
                   </CommandItem>
                 ))}
               </CommandGroup>

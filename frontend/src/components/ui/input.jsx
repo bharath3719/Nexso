@@ -1,15 +1,13 @@
 import * as React from "react"
 import { cn } from "cn"
 
-// Nexso: forwardRef so callers can focus the field on React 18. Remove after React 19.
-const Input = React.forwardRef(function Input({
+function Input({
   className,
   type,
   ...props
-}, ref) {
+}) {
   return (
     <input
-      ref={ref}
       type={type}
       data-slot="input"
       className={cn(
@@ -21,6 +19,6 @@ const Input = React.forwardRef(function Input({
       {...props}
     />
   )
-})
+}
 
 export { Input }

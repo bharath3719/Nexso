@@ -124,7 +124,7 @@ function BillPreviewDialog({ month, residents, open, onOpenChange }) {
           {previewError && <p className="text-sm text-destructive">{previewError}</p>}
 
           {d && !previewLoad && (
-            // The id is what the print stylesheet in Maintenance.css keeps visible.
+            // The id is what the print rule in styles/tailwind.css keeps visible.
             <div id="maint-invoice-print" className="grid gap-5 rounded-xl border bg-card p-5">
               <div className="border-b pb-4 text-center">
                 {d.society?.name && <p className="text-base font-semibold text-foreground">{d.society.name}</p>}

@@ -419,7 +419,7 @@ export function SecretaryPolls() {
   );
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader title="Polls" description="Ask residents a question and see how they vote." actions={newButton} />
 
       <ErrorBanner message={error} onRetry={load} />

@@ -9,24 +9,13 @@ export const ticketStatuses = [
 
 // ─── Society types ────────────────────────────────────────────────────────────
 // Display labels for society types (domain data, not styling).
-// Colours / badges live in cssConstants.js → SOCIETY_TYPE_COLORS.
+// Colours and icons live in components/onboarding/societyParts.jsx.
 export const SOCIETY_TYPE_LABELS = {
   APARTMENT:       "Apartment",
   GATED_COMMUNITY: "Gated Community",
   COMMERCIAL:      "Commercial",
   MIXED_USE:       "Mixed Use",
 };
-
-// ─── Navigation ───────────────────────────────────────────────────────────────
-export const navLinks = [
-  { name: "Incident Dashboard", key: "dashboard",   path: "/",            iconProps: { iconName: "Home"        } },
-  { name: "Onboarding",         key: "onboarding",  path: "/onboarding",  iconProps: { iconName: "Add"         } },
-  { name: "Users",              key: "users",        path: "/users",       iconProps: { iconName: "Contact"     } },
-  { name: "Complaints",         key: "complaints",   path: "/complaints",  iconProps: { iconName: "MessageFill" } },
-  { name: "Vendors",            key: "vendors",      path: "/vendors",     iconProps: { iconName: "Shop"        } },
-  { name: "Payments",           key: "payments",     path: "/payments",    iconProps: { iconName: "PaymentCard" } },
-  { name: "Maintenance",        key: "maintenance",  path: "/maintenance", iconProps: { iconName: "Money"       } },
-];
 
 // ─── Vendor categories ────────────────────────────────────────────────────────
 // Single source of truth for all valid vendor category strings.
@@ -50,21 +39,9 @@ const VENDOR_CATEGORIES = Object.freeze({
   GENERATOR_MAINTENANCE: "Generator Maintenance",
 });
 
-// Dropdown options derived from the enum — key and text are both the display string
-// so that what the user selects is exactly what gets stored in the DB.
-export const VENDOR_CATEGORY_OPTIONS = Object.values(VENDOR_CATEGORIES).map(
-  (label) => ({ key: label, text: label }),
-);
-
-// ─── Vendor status filter options ─────────────────────────────────────────────
-// Used in the Vendors page filter dropdown.
-export const VENDOR_STATUS_FILTER_OPTIONS = [
-  { key: "ALL",                  text: "All Vendors"           },
-  { key: "VERIFICATION_PENDING", text: "Pending Verification"  },
-  { key: "APPROVED",             text: "Approved"              },
-  { key: "REJECTED",             text: "Rejected"              },
-  { key: "SUSPENDED",            text: "Suspended"             },
-];
+// Every valid trade, in display order. What the user picks is exactly what is
+// stored in the DB.
+export const VENDOR_CATEGORY_LIST = Object.values(VENDOR_CATEGORIES);
 
 // ─── Resident contact options ─────────────────────────────────────────────────
 // String keys used in selects / lookups (SocietyDetail, AddResidentForm).

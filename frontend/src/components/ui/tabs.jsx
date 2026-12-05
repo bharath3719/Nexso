@@ -29,6 +29,9 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
+        // Page-section navigation: a full-width rail with the active tab
+        // underlined on it. Status filters should keep the default pill.
+        underline: "!h-auto w-max min-w-full justify-start gap-6 rounded-none border-b bg-transparent p-0",
       },
     },
     defaultVariants: {
@@ -64,6 +67,12 @@ function TabsTrigger({
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent dark:group-data-[variant=line]/tabs-list:data-[state=active]:border-transparent dark:group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent",
         "data-[state=active]:bg-background data-[state=active]:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100",
+        // underline variant — no box, border or ring on click; keyboard focus
+        // shows as a faint underline instead of the default outlined box.
+        "group-data-[variant=underline]/tabs-list:h-auto group-data-[variant=underline]/tabs-list:flex-none group-data-[variant=underline]/tabs-list:rounded-none group-data-[variant=underline]/tabs-list:border-0 group-data-[variant=underline]/tabs-list:px-0.5 group-data-[variant=underline]/tabs-list:pt-1 group-data-[variant=underline]/tabs-list:pb-3 group-data-[variant=underline]/tabs-list:text-muted-foreground",
+        "group-data-[variant=underline]/tabs-list:data-[state=active]:!bg-transparent group-data-[variant=underline]/tabs-list:data-[state=active]:!shadow-none group-data-[variant=underline]/tabs-list:data-[state=active]:text-foreground group-data-[variant=underline]/tabs-list:data-[state=active]:[&_svg]:text-primary",
+        "group-data-[variant=underline]/tabs-list:focus-visible:!ring-0 group-data-[variant=underline]/tabs-list:focus-visible:!outline-none group-data-[variant=underline]/tabs-list:focus-visible:text-foreground group-data-[variant=underline]/tabs-list:focus-visible:after:opacity-40",
+        "group-data-[variant=underline]/tabs-list:after:!bottom-[-1px] group-data-[variant=underline]/tabs-list:after:bg-primary group-data-[variant=underline]/tabs-list:data-[state=active]:after:!opacity-100",
         className
       )}
       {...props}

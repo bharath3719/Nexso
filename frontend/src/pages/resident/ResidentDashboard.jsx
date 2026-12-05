@@ -261,7 +261,7 @@ export function ResidentDashboard({ unitNumber, societyName, residentName }) {
         : "You're all paid up";
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <Hero firstName={firstName} place={place} summary={homeSummary(s)} loading={loading} owes={s.owed > 0} />
 
       <section aria-label="Your home at a glance" className="grid grid-cols-2 gap-3 @lg/page:gap-4 @4xl/page:grid-cols-4">

@@ -200,7 +200,7 @@ export function SecretaryTickets() {
   }
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
         title="Tickets"
         description="Complaints raised by your residents. Nexso staff assign a vendor and sign each ticket off. You can follow every step here."

@@ -28,15 +28,12 @@ function AlertDialogPortal({
   )
 }
 
-// Nexso: forwardRef. The overlay is a direct child of the Portal (Presence +
-// Portal asChild), which needs its ref on React 18. Remove after React 19.
-const AlertDialogOverlay = React.forwardRef(function AlertDialogOverlay({
+function AlertDialogOverlay({
   className,
   ...props
-}, ref) {
+}) {
   return (
     <AlertDialogPrimitive.Overlay
-      ref={ref}
       data-slot="alert-dialog-overlay"
       className={cn(
         "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
@@ -45,7 +42,7 @@ const AlertDialogOverlay = React.forwardRef(function AlertDialogOverlay({
       {...props}
     />
   )
-})
+}
 
 function AlertDialogContent({
   className,
@@ -59,7 +56,7 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "nx-ui group/alert-dialog-content fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border bg-card p-6 shadow-lg duration-200 data-[size=sm]:max-w-xs data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[size=default]:sm:max-w-lg",
+          "group/alert-dialog-content fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border bg-card p-6 shadow-lg duration-200 data-[size=sm]:max-w-xs data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[size=default]:sm:max-w-lg",
           className
         )}
         {...props}

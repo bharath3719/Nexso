@@ -220,7 +220,7 @@ export function ResidentBilling() {
   const firstLoad = loading && dues.length === 0;
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-5xl flex-col gap-6">
       <PageHeader title="My payments" description="Maintenance dues, bills and receipts for your home." />
 
       <ErrorBanner message={error} onRetry={load} />

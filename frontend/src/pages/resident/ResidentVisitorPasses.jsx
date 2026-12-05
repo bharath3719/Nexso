@@ -25,26 +25,10 @@ import { DateTimePicker, nowLocalDateTime } from "@/components/blocks/DatePicker
 import { EmptyState } from "@/components/blocks/EmptyState";
 import { Field, FormError } from "@/components/blocks/Field";
 import { PageHeader } from "@/components/blocks/PageHeader";
+import { PassStatusBadge } from "@/components/blocks/PassStatusBadge";
 import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
 import { api } from "@/services/api";
 import { formatDateTime } from "@/utils/formatDate";
-
-const PASS_STATUS = {
-  ACTIVE:  { label: "Active",  pill: "bg-emerald-50 text-emerald-700 ring-emerald-600/20", dot: "bg-emerald-500" },
-  USED:    { label: "Used",    pill: "bg-sky-50 text-sky-700 ring-sky-600/20",             dot: "bg-sky-500" },
-  EXPIRED: { label: "Expired", pill: "bg-slate-100 text-slate-600 ring-slate-500/20",      dot: "bg-slate-400" },
-  REVOKED: { label: "Revoked", pill: "bg-rose-50 text-rose-700 ring-rose-600/20",          dot: "bg-rose-500" },
-};
-
-function StatusPill({ status }) {
-  const s = PASS_STATUS[status] || PASS_STATUS.EXPIRED;
-  return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", s.pill)}>
-      <span className={cn("size-1.5 rounded-full", s.dot)} aria-hidden="true" />
-      {s.label || status}
-    </span>
-  );
-}
 
 // ── Share dialog ────────────────────────────────────────────────────────────
 
@@ -153,7 +137,7 @@ function PassCard({ pass, onShare, onRevoke, revoking }) {
         <h3 className={cn("min-w-0 text-base font-semibold break-words", isActive ? "text-foreground" : "text-foreground/70")}>
           {pass.visitor_name}
         </h3>
-        <StatusPill status={pass.status} />
+        <PassStatusBadge status={pass.status} />
       </div>
 
       <ul className="mt-2 grid gap-1.5 text-sm text-foreground/80">
@@ -382,7 +366,7 @@ export function ResidentVisitorPasses() {
   );
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
         title="Visitor passes"
         description="Create a digital gate pass for a guest and send it to them."

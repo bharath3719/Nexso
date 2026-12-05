@@ -1,42 +1,158 @@
-import React, { useState, useRef } from "react";
-import { api } from "../../services/api.js";
+/**
+ * GuardDashboard.jsx
+ * ───────────────────
+ * The gate check: type a visitor's pass code, get a clear allow / don't-allow
+ * verdict, and record the entry so the pass can't be used twice. Built for a
+ * phone held at the gate: one column, big targets, light surface for daylight.
+ *
+ * `usable` comes from GET /api/guard/verify (ACTIVE and inside its window);
+ * POST /api/guard/passes/:id/use flips the pass to USED.
+ */
 
-const STATUS_CONFIG = {
-  ACTIVE:  { label: "Active",  bg: "#dcfce7", color: "#15803d" },
-  USED:    { label: "Used",    bg: "#f3f4f6", color: "#6b7280" },
-  EXPIRED: { label: "Expired", bg: "#fef3c7", color: "#b45309" },
-  REVOKED: { label: "Revoked", bg: "#fee2e2", color: "#dc2626" },
-};
+import * as React from "react";
+import {
+  CircleCheck, CircleX, Clock, DoorOpen, LoaderCircle, LogOut, RotateCcw, ScanLine, Search,
+} from "lucide-react";
+import { cn } from "cn";
 
-function fmt(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-IN", {
-    day: "2-digit", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: true,
-  });
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BrandMark } from "@/components/blocks/BrandMark";
+import { PassStatusBadge, passUnitLabel } from "@/components/blocks/PassStatusBadge";
+import { ErrorBanner } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+import { formatDateTime } from "@/utils/formatDate";
+
+const TIME_FMT = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+
+/** The banner at the top of the result: green to admit, red not to. */
+function verdictFor(pass, usable, enteredAt) {
+  if (enteredAt) {
+    return { tone: "allow", icon: CircleCheck, title: "Entry recorded", text: `Let in at ${TIME_FMT.format(enteredAt)}. This pass can't be used again.` };
+  }
+  if (usable) {
+    return { tone: "allow", icon: CircleCheck, title: "Valid pass: allow entry", text: "Check the visitor's name, then record the entry below." };
+  }
+  switch (pass.status) {
+    case "USED":    return { tone: "deny", icon: CircleX, title: "Don't allow: already used", text: "This pass has been used for an entry before." };
+    case "EXPIRED": return { tone: "deny", icon: CircleX, title: "Don't allow: expired", text: `It was valid until ${formatDateTime(pass.valid_until)}.` };
+    case "REVOKED": return { tone: "deny", icon: CircleX, title: "Don't allow: revoked", text: "The resident cancelled this pass." };
+    default:
+      if (pass.valid_from && new Date() < new Date(pass.valid_from)) {
+        return { tone: "deny", icon: Clock, title: "Don't allow yet", text: `This pass starts at ${formatDateTime(pass.valid_from)}.` };
+      }
+      return { tone: "deny", icon: CircleX, title: "Don't allow", text: "This pass isn't valid right now." };
+  }
 }
 
-function DetailRow({ label, value }) {
-  if (!value) return null;
+const TONE = {
+  allow: "bg-emerald-600 text-white",
+  deny:  "bg-rose-600 text-white",
+};
+
+function DetailRow({ label, children }) {
+  if (!children) return null;
   return (
-    <div style={{ display: "flex", gap: 10, padding: "7px 0", borderBottom: "1px solid #1e293b" }}>
-      <span style={{ minWidth: 110, fontSize: 12, color: "#64748b", fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
-      <span style={{ fontSize: 14, color: "#f1f5f9" }}>{value}</span>
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-medium break-words text-foreground">{children}</dd>
     </div>
   );
 }
 
+function PassResult({ pass, usable, enteredAt, marking, onMarkUsed, onClear }) {
+  const v = verdictFor(pass, usable, enteredAt);
+  const Icon = v.icon;
+
+  return (
+    // overflow-clip, not -hidden: clips the rounded corners without becoming a
+    // scroll container, so the action bar below can stick to the viewport.
+    <Card className="gap-0 overflow-clip py-0" aria-live="polite">
+      <div className={cn("flex items-start gap-3 px-5 py-4", TONE[v.tone])}>
+        <Icon className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="text-base font-semibold">{v.title}</p>
+          <p className="mt-0.5 text-sm text-white/90">{v.text}</p>
+        </div>
+      </div>
+
+      <div className="px-5 py-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Visitor</p>
+            <h2 className="mt-0.5 text-xl font-semibold tracking-tight break-words">{pass.visitor_name}</h2>
+          </div>
+          <PassStatusBadge status={pass.status} className="mt-1" />
+        </div>
+        <p className="mt-3 inline-flex rounded-md bg-muted px-2.5 py-1 font-mono text-sm font-semibold tracking-widest text-foreground">
+          {pass.pass_code}
+        </p>
+
+        <dl className="mt-5 divide-y">
+          <DetailRow label="Visiting">{passUnitLabel(pass)}</DetailRow>
+          <DetailRow label="Resident">{pass.resident_name}</DetailRow>
+          <DetailRow label="Phone">
+            {pass.visitor_phone && (
+              <a href={`tel:${pass.visitor_phone}`} className="text-brand-navy underline-offset-4 hover:underline">{pass.visitor_phone}</a>
+            )}
+          </DetailRow>
+          <DetailRow label="Purpose">{pass.purpose}</DetailRow>
+          <DetailRow label="Vehicle">{pass.vehicle}</DetailRow>
+          <DetailRow label="Valid from">{pass.valid_from && formatDateTime(pass.valid_from)}</DetailRow>
+          <DetailRow label="Valid until">{pass.valid_until && formatDateTime(pass.valid_until)}</DetailRow>
+        </dl>
+      </div>
+
+      {/* Sticky: on a phone the details push the action below the fold. */}
+      <div className="sticky bottom-0 flex flex-col gap-2 border-t bg-muted px-5 py-4 sm:flex-row">
+        {usable && !enteredAt ? (
+          <>
+            <Button size="lg" className="h-12 flex-1 bg-emerald-600 text-base text-white hover:bg-emerald-700" onClick={onMarkUsed} disabled={marking}>
+              {marking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <DoorOpen aria-hidden="true" />}
+              {marking ? "Recording…" : "Allow entry & mark used"}
+            </Button>
+            <Button size="lg" variant="outline" className="h-12" onClick={onClear} disabled={marking}>
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <Button size="lg" className="h-12 flex-1 text-base" onClick={onClear}>
+            <RotateCcw aria-hidden="true" />
+            Check another pass
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function ResultSkeleton() {
+  return (
+    <Card className="gap-0 overflow-hidden py-0">
+      <Skeleton className="h-[4.5rem] rounded-none" />
+      <div className="grid gap-3 px-5 py-5">
+        <Skeleton className="h-3 w-16" />
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-6 w-36" />
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-4 w-full" />)}
+      </div>
+    </Card>
+  );
+}
+
 export function GuardDashboard({ societyName, onLogout }) {
-  const [input, setInput]       = useState("");
-  const [result, setResult]     = useState(null);   // { pass, usable }
-  const [loading, setLoading]   = useState(false);
-  const [error, setError]       = useState(null);
-  const [marking, setMarking]   = useState(false);
-  const [markedUsed, setMarkedUsed] = useState(false);
-  const inputRef = useRef(null);
+  const [input, setInput]         = React.useState("");
+  const [result, setResult]       = React.useState(null);   // { pass, usable }
+  const [loading, setLoading]     = React.useState(false);
+  const [error, setError]         = React.useState(null);
+  const [marking, setMarking]     = React.useState(false);
+  const [enteredAt, setEnteredAt] = React.useState(null);
+  const inputRef = React.useRef(null);
 
   const reset = () => {
-    setInput(""); setResult(null); setError(null); setMarkedUsed(false);
+    setInput(""); setResult(null); setError(null); setEnteredAt(null);
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
@@ -44,15 +160,15 @@ export function GuardDashboard({ societyName, onLogout }) {
     e.preventDefault();
     const code = input.trim().toUpperCase();
     if (!code) return;
-    setLoading(true); setError(null); setResult(null); setMarkedUsed(false);
+    setLoading(true); setError(null); setResult(null); setEnteredAt(null);
     try {
       const data = await api.guard.verify(code);
       setResult(data);
     } catch (err) {
       setError(
         err.status === 404
-          ? "Pass not found. Check the code and try again."
-          : "Failed to verify pass. Please retry.",
+          ? "No pass with that code. Check it with the visitor and try again."
+          : "Couldn't check the pass. Please try again.",
       );
     } finally {
       setLoading(false);
@@ -61,160 +177,86 @@ export function GuardDashboard({ societyName, onLogout }) {
 
   const handleMarkUsed = async () => {
     if (!result?.pass?.id) return;
-    setMarking(true);
+    setMarking(true); setError(null);
     try {
       await api.guard.usePass(result.pass.id);
-      setMarkedUsed(true);
+      setEnteredAt(new Date());
       setResult((r) => ({ ...r, pass: { ...r.pass, status: "USED" }, usable: false }));
     } catch {
-      setError("Could not mark pass as used. It may have already been used or expired.");
+      setError("Couldn't record the entry. The pass may have just been used or expired; check it again.");
     } finally {
       setMarking(false);
     }
   };
 
-  const pass   = result?.pass;
-  const usable = result?.usable && !markedUsed;
-  const status = pass ? (STATUS_CONFIG[pass.status] || STATUS_CONFIG.EXPIRED) : null;
+  const pass = result?.pass;
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0f172a", display: "flex", flexDirection: "column" }}>
-      {/* Top bar */}
-      <div style={{ background: "#1e293b", borderBottom: "1px solid #334155", padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: "#0ea5e9", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>🛡️</div>
-          <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#f1f5f9" }}>Guard Portal</div>
-            <div style={{ fontSize: 11, color: "#64748b" }}>{societyName}</div>
+    <div className="flex min-h-svh flex-col bg-background">
+      <header className="sticky top-0 z-10 bg-brand-navy text-white shadow-sm">
+        <div className="mx-auto flex h-14 w-full max-w-2xl items-center gap-3 px-4">
+          <BrandMark markOnly className="size-8" />
+          <div className="grid min-w-0 flex-1 leading-tight">
+            <span className="text-sm font-semibold">Gate check</span>
+            {societyName && <span className="truncate text-xs text-white/70">{societyName}</span>}
           </div>
+          <Button variant="ghost" size="sm" className="text-white hover:bg-white/10 hover:text-white" onClick={onLogout}>
+            <LogOut aria-hidden="true" />
+            Sign out
+          </Button>
         </div>
-        <button onClick={onLogout} style={{ background: "none", border: "1px solid #334155", color: "#94a3b8", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 }}>
-          Sign out
-        </button>
-      </div>
+      </header>
 
-      {/* Main */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "32px 16px" }}>
-        <div style={{ width: "100%", maxWidth: 480 }}>
-
-          {/* Search */}
-          <form onSubmit={handleVerify} style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 13, color: "#64748b", marginBottom: 8, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Enter Pass Code
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <Card className="gap-0 p-5">
+          <form onSubmit={handleVerify}>
+            <label htmlFor="pass-code" className="text-sm font-medium text-foreground">Pass code</label>
+            <p className="mt-0.5 text-sm text-muted-foreground">It's on the pass link the resident sent their visitor.</p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="pass-code"
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value.toUpperCase())}
                 placeholder="e.g. A1B2C3D4E5F6"
                 autoComplete="off"
+                autoCapitalize="characters"
                 spellCheck={false}
-                style={{
-                  flex: 1, background: "#1e293b", border: "2px solid #334155",
-                  borderRadius: 10, padding: "12px 16px", color: "#f1f5f9",
-                  fontSize: 18, fontFamily: "monospace", fontWeight: 600,
-                  outline: "none", letterSpacing: "0.1em",
-                }}
+                autoFocus
+                className="h-12 flex-1 font-mono text-lg font-semibold tracking-widest placeholder:font-normal placeholder:tracking-normal md:text-lg"
               />
-              <button
-                type="submit"
-                disabled={loading || !input.trim()}
-                style={{
-                  padding: "12px 20px", borderRadius: 10, border: "none",
-                  background: loading || !input.trim() ? "#334155" : "#0ea5e9",
-                  color: "#fff", fontWeight: 700, fontSize: 15, cursor: "pointer",
-                }}
-              >
-                {loading ? "…" : "Verify"}
-              </button>
+              <Button type="submit" size="lg" className="h-12 px-6 text-base" disabled={loading || !input.trim()}>
+                {loading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
+                {loading ? "Checking…" : "Check pass"}
+              </Button>
             </div>
           </form>
+        </Card>
 
-          {/* Error */}
-          {error && (
-            <div style={{ background: "#450a0a", border: "1px solid #7f1d1d", borderRadius: 10, padding: "12px 16px", color: "#fca5a5", fontSize: 14, marginBottom: 16 }}>
-              {error}
-              <button onClick={reset} style={{ background: "none", border: "none", color: "#fca5a5", cursor: "pointer", textDecoration: "underline", marginLeft: 8, fontSize: 13 }}>
-                Try again
-              </button>
-            </div>
-          )}
+        <ErrorBanner message={error} />
 
-          {/* Result card */}
-          {pass && (
-            <div style={{ background: "#1e293b", borderRadius: 14, overflow: "hidden", border: "1px solid #334155" }}>
-              {/* Header */}
-              <div style={{ padding: "18px 20px", background: usable ? "#0369a1" : "#1e293b", borderBottom: "1px solid #334155", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                <div>
-                  <div style={{ fontSize: 11, color: usable ? "rgba(255,255,255,0.65)" : "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>Visitor</div>
-                  <div style={{ fontSize: 20, fontWeight: 700, color: usable ? "#fff" : "#f1f5f9", marginTop: 2 }}>{pass.visitor_name}</div>
-                </div>
-                <span style={{ background: status.bg, color: status.color, borderRadius: 20, padding: "4px 12px", fontSize: 12, fontWeight: 700 }}>
-                  {status.label}
-                </span>
-              </div>
-
-              {/* Pass code */}
-              <div style={{ padding: "10px 20px", background: "#0f172a", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #1e293b" }}>
-                <span style={{ fontSize: 11, color: "#475569", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>Pass Code</span>
-                <span style={{ fontFamily: "monospace", fontSize: 15, fontWeight: 700, color: "#7dd3fc", letterSpacing: "0.1em" }}>{pass.pass_code}</span>
-              </div>
-
-              {/* Details */}
-              <div style={{ padding: "10px 20px" }}>
-                <DetailRow label="Unit"       value={pass.tower_name ? `${pass.tower_name} — ${pass.unit_number}` : pass.unit_number} />
-                <DetailRow label="Resident"   value={pass.resident_name} />
-                <DetailRow label="Phone"      value={pass.visitor_phone} />
-                <DetailRow label="Purpose"    value={pass.purpose} />
-                <DetailRow label="Vehicle"    value={pass.vehicle} />
-                <DetailRow label="Valid from" value={fmt(pass.valid_from)} />
-                <DetailRow label="Valid until" value={fmt(pass.valid_until)} />
-              </div>
-
-              {/* Action */}
-              <div style={{ padding: "14px 20px", borderTop: "1px solid #1e293b", display: "flex", gap: 8 }}>
-                {markedUsed ? (
-                  <div style={{ flex: 1, textAlign: "center", background: "#052e16", borderRadius: 8, padding: "12px", color: "#4ade80", fontWeight: 700, fontSize: 15 }}>
-                    ✓ Entry Recorded
-                  </div>
-                ) : usable ? (
-                  <button
-                    onClick={handleMarkUsed}
-                    disabled={marking}
-                    style={{
-                      flex: 1, padding: "12px", borderRadius: 8, border: "none",
-                      background: marking ? "#334155" : "#16a34a", color: "#fff",
-                      fontWeight: 700, fontSize: 15, cursor: "pointer",
-                    }}
-                  >
-                    {marking ? "Recording…" : "Allow Entry & Mark Used"}
-                  </button>
-                ) : (
-                  <div style={{ flex: 1, textAlign: "center", background: "#1e293b", borderRadius: 8, padding: "12px", color: "#94a3b8", fontSize: 14 }}>
-                    {pass.status === "USED" ? "Pass already used" :
-                     pass.status === "EXPIRED" ? "Pass has expired" :
-                     pass.status === "REVOKED" ? "Pass was revoked" :
-                     "Pass is not currently valid"}
-                  </div>
-                )}
-                <button
-                  onClick={reset}
-                  style={{ padding: "12px 16px", borderRadius: 8, border: "1px solid #334155", background: "none", color: "#94a3b8", cursor: "pointer", fontSize: 14 }}
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!pass && !error && !loading && (
-            <div style={{ textAlign: "center", color: "#334155", fontSize: 14, marginTop: 20 }}>
-              Enter a pass code above to verify a visitor.
-            </div>
-          )}
-        </div>
-      </div>
+        {loading ? (
+          <ResultSkeleton />
+        ) : pass ? (
+          <PassResult
+            pass={pass}
+            usable={result.usable}
+            enteredAt={enteredAt}
+            marking={marking}
+            onMarkUsed={handleMarkUsed}
+            onClear={reset}
+          />
+        ) : !error && (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-12 text-center">
+            <span className="flex size-11 items-center justify-center rounded-full bg-secondary text-brand-navy">
+              <ScanLine className="size-5" aria-hidden="true" />
+            </span>
+            <p className="max-w-xs text-sm text-muted-foreground">
+              Enter a visitor's pass code to see whether to let them in.
+            </p>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

@@ -283,7 +283,7 @@ export function SecretaryBroadcast() {
   const canSend = !broadcastSending && broadcastMsg.trim() && !(broadcastTarget === "TOWER" && !selectedTower);
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader title="Broadcast & alerts" description="Send WhatsApp messages to your residents." />
 
       {/* ── Emergency alert ───────────────────────────────────────────────── */}

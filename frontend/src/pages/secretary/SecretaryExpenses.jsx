@@ -970,7 +970,7 @@ export function SecretaryExpenses() {
   const [tab, setTab] = React.useState("overview");
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader title="Finances" description="Expense ledger, other income and the Income & Expenditure statement." />
 
       <Tabs value={tab} onValueChange={setTab} className="gap-5">

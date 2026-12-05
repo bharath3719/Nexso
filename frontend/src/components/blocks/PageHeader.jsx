@@ -2,8 +2,7 @@ import * as React from "react";
 import { cn } from "cn";
 
 /**
- * PageHeader — title row at the top of a migrated page. The Tailwind
- * counterpart of components/shared/PageHeader.jsx, which stays for Fluent pages.
+ * PageHeader — title row at the top of a page.
  */
 export function PageHeader({ title, description, actions, className }) {
   return (

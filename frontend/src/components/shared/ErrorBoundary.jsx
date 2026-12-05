@@ -38,22 +38,22 @@ export class ErrorBoundary extends React.Component {
     if (this.state.error) {
       if (this.props.fallback !== undefined) return this.props.fallback;
       return (
-        <div style={{ padding: "48px 24px", textAlign: "center", color: "#475569", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+        <div style={{ padding: "48px 24px", textAlign: "center", color: "#5d6b7e", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
           <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#1e293b", marginBottom: 6 }}>Something went wrong</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: "#0b1f33", marginBottom: 6 }}>Something went wrong</div>
           <div style={{ fontSize: 14, marginBottom: 20, maxWidth: 420, marginLeft: "auto", marginRight: "auto", lineHeight: 1.5 }}>
             This section ran into an unexpected error. The rest of the app is still working — try again or reload the page.
           </div>
           <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
             <button
               onClick={() => this.setState({ error: null })}
-              style={{ fontSize: 14, fontWeight: 600, padding: "8px 18px", borderRadius: 6, border: "1px solid #2563eb", background: "#2563eb", color: "#fff", cursor: "pointer" }}
+              style={{ fontSize: 14, fontWeight: 600, padding: "8px 18px", borderRadius: 8, border: "1px solid #033d68", background: "#033d68", color: "#fff", cursor: "pointer" }}
             >
               Try again
             </button>
             <button
               onClick={() => window.location.reload()}
-              style={{ fontSize: 14, fontWeight: 600, padding: "8px 18px", borderRadius: 6, border: "1px solid #e2e8f0", background: "#fff", color: "#475569", cursor: "pointer" }}
+              style={{ fontSize: 14, fontWeight: 600, padding: "8px 18px", borderRadius: 8, border: "1px solid #e3e8ef", background: "#fff", color: "#5d6b7e", cursor: "pointer" }}
             >
               Reload page
             </button>

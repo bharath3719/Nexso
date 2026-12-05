@@ -24,7 +24,7 @@ import { PageHeader } from "@/components/blocks/PageHeader";
 import { SimpleSelect } from "@/components/blocks/SimpleSelect";
 import {
   currentMonth, Toast, StatsGrid, DuesTable,
-  useShowToast, ErrorBanner, MaintenanceConfigBar,
+  useShowToast, ErrorBanner, MaintenanceConfigBar, STATUS_FILTER_OPTIONS,
   GenerateDuesButtons, updateDue, computeUpdatedStats,
 } from "@/components/maintenance/MaintenanceShared";
 import { UpiSetupModal } from "@/components/maintenance/UpiSetupModal";
@@ -33,18 +33,8 @@ import { AccountTallyTab } from "@/components/maintenance/AccountTallyTab";
 import { api } from "@/services/api";
 import { formatMonth } from "@/utils/formatDate";
 // Only for the @media print rule that isolates the invoice preview.
-import "@/styles/Maintenance.css";
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
-
-const STATUS_FILTER_OPTIONS = [
-  { value: "ALL",                  label: "All statuses" },
-  { value: "PENDING",              label: "Pending" },
-  { value: "PENDING_VERIFICATION", label: "Awaiting verification" },
-  { value: "PAID",                 label: "Paid" },
-  { value: "OVERDUE",              label: "Overdue" },
-  { value: "WAIVED",               label: "Waived" },
-];
 
 // ── Close / reopen month ────────────────────────────────────────────────────
 
@@ -200,7 +190,7 @@ export function SecretaryMaintenance() {
   // `load` changes whenever month or filter does, so this one effect covers both.
   React.useEffect(() => { load(); }, [load]);
 
-  const toggleFeature = async (_, checked) => {
+  const toggleFeature = async (checked) => {
     setSavingCfg(true);
     try {
       const data = await api.secretary.maintenance.updateConfig({ maintenance_enabled: checked });
@@ -343,7 +333,7 @@ export function SecretaryMaintenance() {
   const isClosed = closure?.status === "CLOSED";
 
   return (
-    <div className="nx-ui @container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader title="Maintenance" description="Build monthly invoices, generate dues and track collections." />
 
       <ErrorBanner error={error} />
@@ -359,17 +349,17 @@ export function SecretaryMaintenance() {
         onEditUpi={() => setShowUpi(true)}
       />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
-        <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <TabsList>
-            <TabsTrigger value="dues" className="px-3"><WalletCards aria-hidden="true" /> Dues collection</TabsTrigger>
-            <TabsTrigger value="expense-sheet" className="px-3"><ReceiptIndianRupee aria-hidden="true" /> Expense sheet</TabsTrigger>
-            <TabsTrigger value="tally" className="px-3"><TableProperties aria-hidden="true" /> Account tally</TabsTrigger>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-5">
+        <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+          <TabsList variant="underline">
+            <TabsTrigger value="dues"><WalletCards aria-hidden="true" /> Dues collection</TabsTrigger>
+            <TabsTrigger value="expense-sheet"><ReceiptIndianRupee aria-hidden="true" /> Expense sheet</TabsTrigger>
+            <TabsTrigger value="tally"><TableProperties aria-hidden="true" /> Account tally</TabsTrigger>
           </TabsList>
         </div>
 
         {activeTab !== "tally" && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2.5 shadow-xs">
             <MonthPicker value={month} onChange={setMonth} className="h-8" />
             {closure && (
               <span
@@ -393,7 +383,8 @@ export function SecretaryMaintenance() {
                   aria-label="Filter by status"
                   className="w-48"
                 />
-                <div className="flex flex-wrap gap-2 @4xl/page:ml-auto">
+                <div className="flex flex-wrap items-center gap-2 @4xl/page:ml-auto">
+                  <span className="mx-1 hidden h-5 w-px bg-border @4xl/page:block" aria-hidden="true" />
                   <GenerateDuesButtons
                     generating={generating} reminding={reminding} isOff={isOff || isClosed} dues={dues}
                     onGenerate={handleGenerate} onRemind={handleRemind}

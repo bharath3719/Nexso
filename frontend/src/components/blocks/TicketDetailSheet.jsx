@@ -3,6 +3,12 @@
  *
  * Built from the list row alone (GET /api/secretary/tickets returns t.* plus
  * raised_by_name and vendor_name), so opening it costs no extra request.
+ * The admin rows (GET /api/tickets) also carry society_name,
+ * raised_by_apartment and raised_by_number; those rows show only when present.
+ *
+ * The admin portal passes its own `describe` (lifecycle wording) and a
+ * `footer` holding the assign / status form (pages/admin/AdminTicketSheet.jsx)
+ * in place of the read-only note.
  *
  * Who moves a ticket, as documented in guide/guideContent.js:
  *   Nexso Admin assigns a vendor and closes the ticket at the end;
@@ -91,7 +97,9 @@ function Detail({ label, children }) {
   );
 }
 
-export function TicketDetailSheet({ ticket: t, open, onOpenChange }) {
+export function TicketDetailSheet({ ticket: t, open, onOpenChange, describe, footer }) {
+  const whereFrom = t ? [t.raised_by_apartment, t.raised_by_number].filter(Boolean).join(" · ") : "";
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
@@ -105,7 +113,8 @@ export function TicketDetailSheet({ ticket: t, open, onOpenChange }) {
               </div>
               <SheetTitle className="text-xl font-semibold tracking-tight">{t.category}</SheetTitle>
               <SheetDescription>
-                Raised by {t.raised_by_name || "a resident"} · {ticketAge(t.created_at).toLowerCase()}
+                Raised by {t.raised_by_name || "a resident"}
+                {t.society_name ? ` · ${t.society_name}` : ""} · {ticketAge(t.created_at).toLowerCase()}
               </SheetDescription>
             </SheetHeader>
 
@@ -129,7 +138,7 @@ export function TicketDetailSheet({ ticket: t, open, onOpenChange }) {
 
               <section>
                 <h3 className="mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Progress</h3>
-                <TicketLifecycle t={t} />
+                <TicketLifecycle t={t} describe={describe} />
               </section>
 
               <Separator />
@@ -138,15 +147,21 @@ export function TicketDetailSheet({ ticket: t, open, onOpenChange }) {
                 <Detail label="Vendor">
                   {t.vendor_name || <span className="text-muted-foreground italic">Not assigned yet</span>}
                 </Detail>
-                <Detail label="Raised by">{t.raised_by_name || "—"}</Detail>
+                <Detail label="Raised by">
+                  {t.raised_by_name || "—"}
+                  {whereFrom && <span className="block text-xs text-muted-foreground tabular-nums">{whereFrom}</span>}
+                </Detail>
+                {t.society_name && <Detail label="Society">{t.society_name}</Detail>}
                 <Detail label="Raised on">{formatDateTime(t.created_at)}</Detail>
                 <Detail label="Last update">{formatDateTime(t.updated_at)}</Detail>
               </dl>
             </div>
 
-            <p className="border-t bg-muted/50 px-6 py-4 text-xs text-muted-foreground">
-              Nexso staff assign vendors and sign tickets off. You can follow every step, but you can't change a ticket from here.
-            </p>
+            {footer ?? (
+              <p className="border-t bg-muted/50 px-6 py-4 text-xs text-muted-foreground">
+                Nexso staff assign vendors and sign tickets off. You can follow every step, but you can't change a ticket from here.
+              </p>
+            )}
           </>
         )}
       </SheetContent>

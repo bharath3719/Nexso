@@ -11,9 +11,7 @@
  * and its flattened text, so a secretary who types "utr" lands on the
  * verification section without knowing what it is called.
  *
- * Built on the new design system (see frontend/UI-MIGRATION.md). The admin and
- * vendor portals that open it are still on Fluent, which is fine: the dialog
- * portals into <body> and DialogContent carries its own `nx-ui` root.
+ * Built on the design system described in frontend/UI-MIGRATION.md.
  */
 
 import * as React from "react";
