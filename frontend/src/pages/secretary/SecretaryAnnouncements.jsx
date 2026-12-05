@@ -1,64 +1,178 @@
-import React, { useState, useCallback, useEffect } from "react";
+/**
+ * SecretaryAnnouncements.jsx
+ * ───────────────────────────
+ * Publish notices to every resident, and delete them. Pinned announcements
+ * show first in the resident portal; Urgent ones are highlighted there.
+ */
+
+import * as React from "react";
+import { LoaderCircle, Megaphone, Plus, Trash2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
-  Text, Spinner, TextField, PrimaryButton, DefaultButton, Checkbox, Dropdown,
-  Dialog, DialogType, DialogFooter,
-} from "@fluentui/react";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { api } from "../../services/api.js";
-import { T } from "../../styles/typography.js";
-import { cardTones, ANNOUNCEMENT_PRIORITY_COLORS } from "../../styles/cssConstants.js";
-import { ANNOUNCEMENT_CATEGORY_OPTIONS, ANNOUNCEMENT_PRIORITY_OPTIONS } from "../../constants.js";
-import { ErrorBanner, getErrMsg } from "../../components/shared/ErrorBanner.jsx";
-import "../../styles/SecretaryLayout.css";
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  ANNOUNCEMENT_CATEGORIES, AnnouncementCard, AnnouncementListSkeleton,
+} from "@/components/blocks/AnnouncementCard";
+import { useConfirm } from "@/components/blocks/ConfirmDialog";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { Field, FormError } from "@/components/blocks/Field";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { SimpleSelect } from "@/components/blocks/SimpleSelect";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+
+const CATEGORY_OPTIONS = Object.entries(ANNOUNCEMENT_CATEGORIES).map(([value, c]) => ({ value, label: c.label }));
 
 const makeEmptyForm = () => ({ title: "", body: "", category: "GENERAL", priority: "NORMAL", pinned: false });
 
-// Fluent UI styles props — not expressible as plain CSS classes
-const deleteButtonStyles = {
-  root: { fontSize: 12, height: 28, padding: "0 10px", borderColor: "#fca5a5", color: cardTones.OPEN.accent },
-};
-const dangerButtonStyles = {
-  root: { background: cardTones.OPEN.accent, borderColor: cardTones.OPEN.accent },
-};
+// ── Announcement card ───────────────────────────────────────────────────────
 
-function AnnouncementRow({ ann, onDelete }) {
-  const pc = ANNOUNCEMENT_PRIORITY_COLORS[ann.priority] ?? ANNOUNCEMENT_PRIORITY_COLORS.NORMAL;
+function DeleteButton({ ann, onDelete, deleting }) {
+  const busy = deleting === ann.id;
   return (
-    <tr>
-      <td>
-        <div className="sec-td--primary">
-          {ann.pinned && <span style={{ marginRight: 6 }}>📌</span>}
-          {ann.title}
-        </div>
-        <div className="sec-ann-date sec-td--caption">
-          {new Date(ann.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-        </div>
-      </td>
-      <td>
-        <p className="sec-ann-body">{ann.body}</p>
-      </td>
-      <td>
-        <span className="sec-badge" style={{ background: pc.bg, color: pc.color }}>{ann.priority}</span>
-      </td>
-      <td className="sec-td--caption">{ann.category}</td>
-      <td>
-        <DefaultButton text="Delete" onClick={() => onDelete(ann)} styles={deleteButtonStyles} />
-      </td>
-    </tr>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="-mt-1 -mr-2 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+      onClick={() => onDelete(ann)}
+      disabled={busy}
+      aria-label={`Delete ${ann.title}`}
+    >
+      {busy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+    </Button>
   );
 }
 
-export function SecretaryAnnouncements() {
-  const [announcements, setAnnouncements] = useState([]);
-  const [loading,       setLoading]       = useState(true);
-  const [error,         setError]         = useState("");
-  const [showForm,      setShowForm]      = useState(false);
-  const [form,          setForm]          = useState(makeEmptyForm);
-  const [formError,     setFormError]     = useState("");
-  const [submitting,    setSubmitting]    = useState(false);
-  const [deleteTarget,  setDeleteTarget]  = useState(null); // full announcement obj
+// ── New announcement dialog ─────────────────────────────────────────────────
 
-  const load = useCallback(async () => {
+function SwitchRow({ id, label, description, checked, onCheckedChange, disabled }) {
+  return (
+    <div className="flex items-start justify-between gap-4 px-4 py-3">
+      <div className="grid gap-1">
+        <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
+        <p className="text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} className="mt-0.5" />
+    </div>
+  );
+}
+
+function NewAnnouncementDialog({ open, onOpenChange, onCreated }) {
+  const [form, setForm] = React.useState(makeEmptyForm);
+  const [formError, setFormError] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) { setForm(makeEmptyForm()); setFormError(""); }
+  }, [open]);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setFormError("");
+    if (!form.title.trim()) { setFormError("Title is required."); return; }
+    if (!form.body.trim())  { setFormError("Message body is required."); return; }
+
+    setSubmitting(true);
+    try {
+      const data = await api.announcements.create(form);
+      onCreated(data.announcement);
+      onOpenChange(false);
+    } catch (err) {
+      setFormError(getErrMsg(err, "Failed to create announcement."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !submitting && onOpenChange(o)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>New announcement</DialogTitle>
+          <DialogDescription>Every resident sees it in their portal as soon as you publish.</DialogDescription>
+        </DialogHeader>
+
+        <form id="new-announcement" onSubmit={handleSubmit} className="grid gap-4">
+          <FormError message={formError} />
+          <Field label="Title" htmlFor="ann-title" required>
+            <Input
+              id="ann-title"
+              value={form.title}
+              onChange={(e) => setForm((s) => ({ ...s, title: e.target.value }))}
+              disabled={submitting}
+              placeholder="Water supply off on Sunday"
+              autoFocus
+            />
+          </Field>
+          <Field label="Message" htmlFor="ann-body" required>
+            <Textarea
+              id="ann-body"
+              value={form.body}
+              onChange={(e) => setForm((s) => ({ ...s, body: e.target.value }))}
+              disabled={submitting}
+              rows={5}
+              className="min-h-28"
+            />
+          </Field>
+          <Field label="Category" htmlFor="ann-category">
+            <SimpleSelect
+              id="ann-category"
+              value={form.category}
+              onValueChange={(v) => setForm((s) => ({ ...s, category: v }))}
+              options={CATEGORY_OPTIONS}
+              disabled={submitting}
+            />
+          </Field>
+          <div className="divide-y rounded-lg border">
+            <SwitchRow
+              id="ann-urgent"
+              label="Urgent"
+              description="Highlighted in red for residents."
+              checked={form.priority === "URGENT"}
+              onCheckedChange={(v) => setForm((s) => ({ ...s, priority: v ? "URGENT" : "NORMAL" }))}
+              disabled={submitting}
+            />
+            <SwitchRow
+              id="ann-pinned"
+              label="Pin to top"
+              description="Stays above newer announcements."
+              checked={form.pinned}
+              onCheckedChange={(v) => setForm((s) => ({ ...s, pinned: !!v }))}
+              disabled={submitting}
+            />
+          </div>
+        </form>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
+          <Button type="submit" form="new-announcement" disabled={submitting}>
+            {submitting && <LoaderCircle className="animate-spin" />}
+            {submitting ? "Publishing…" : "Publish"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
+
+export function SecretaryAnnouncements() {
+  const [announcements, setAnnouncements] = React.useState([]);
+  const [loading,  setLoading]  = React.useState(true);
+  const [error,    setError]    = React.useState("");
+  const [creating, setCreating] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(null);
+  const [confirm, confirmDialog] = useConfirm();
+
+  const load = React.useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -71,162 +185,73 @@ export function SecretaryAnnouncements() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
-  const openForm = () => {
-    setForm(makeEmptyForm());
-    setFormError("");
-    setShowForm(true);
-  };
-
-  const closeForm = () => {
-    setShowForm(false);
-    setForm(makeEmptyForm());
-    setFormError("");
-  };
-
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    setFormError("");
-    if (!form.title.trim()) { setFormError("Title is required."); return; }
-    if (!form.body.trim())  { setFormError("Message body is required."); return; }
-
-    setSubmitting(true);
+  async function handleDelete(ann) {
+    const ok = await confirm({
+      title: "Delete announcement?",
+      description: `“${ann.title}” will disappear from every resident's portal.`,
+      confirmText: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    setDeleting(ann.id);
     try {
-      const data = await api.announcements.create(form);
-      setAnnouncements((prev) => [data.announcement, ...prev]);
-      closeForm();
-    } catch (err) {
-      setFormError(err.message || "Failed to create announcement.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    try {
-      await api.announcements.delete(deleteTarget.id);
-      setAnnouncements((prev) => prev.filter((a) => a.id !== deleteTarget.id));
-      setDeleteTarget(null);
+      await api.announcements.delete(ann.id);
+      setAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
     } catch (err) {
       setError(getErrMsg(err, "Failed to delete announcement."));
+    } finally {
+      setDeleting(null);
     }
-  };
+  }
+
+  const newButton = (
+    <Button onClick={() => setCreating(true)}>
+      <Plus aria-hidden="true" />
+      New announcement
+    </Button>
+  );
 
   return (
-    <div className="sec-page">
+    <div className="@container/page mx-auto flex w-full max-w-4xl flex-col gap-6">
       <PageHeader
         title="Announcements"
-        subtitle="Publish notices and updates to all residents"
-        action={
-          showForm
-            ? <DefaultButton text="Cancel" onClick={closeForm} />
-            : <PrimaryButton text="+ New Announcement" onClick={openForm} />
-        }
+        description="Notices and updates for every resident."
+        actions={newButton}
       />
 
       <ErrorBanner message={error} onRetry={load} />
 
-      {showForm && (
-        <div className="sec-card">
-          <div className="sec-card-header">
-            <Text styles={T.sectionHeader}>New Announcement</Text>
-          </div>
-          <form onSubmit={handleCreate} className="sec-form-body">
-            {formError && <div className="sec-form-error-banner">{formError}</div>}
-
-            <TextField
-              label="Title *"
-              value={form.title}
-              onChange={(_, v) => setForm((s) => ({ ...s, title: v || "" }))}
-              disabled={submitting}
-              required
+      {loading && announcements.length === 0 ? (
+        <AnnouncementListSkeleton />
+      ) : announcements.length === 0 ? (
+        <Card className="py-0">
+          <EmptyState icon={Megaphone} title="No announcements yet" action={newButton}>
+            Publish one and every resident will see it.
+          </EmptyState>
+        </Card>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {announcements.length} published
+          </p>
+          {announcements.map((a) => (
+            <AnnouncementCard
+              key={a.id}
+              ann={a}
+              action={<DeleteButton ann={a} onDelete={handleDelete} deleting={deleting} />}
             />
-            <TextField
-              label="Message *"
-              value={form.body}
-              onChange={(_, v) => setForm((s) => ({ ...s, body: v || "" }))}
-              multiline
-              rows={4}
-              disabled={submitting}
-              required
-            />
-            <div className="sec-form-grid-2">
-              <Dropdown
-                label="Category"
-                options={ANNOUNCEMENT_CATEGORY_OPTIONS}
-                selectedKey={form.category}
-                onChange={(_, opt) => setForm((s) => ({ ...s, category: opt.key }))}
-                disabled={submitting}
-              />
-              <Dropdown
-                label="Priority"
-                options={ANNOUNCEMENT_PRIORITY_OPTIONS}
-                selectedKey={form.priority}
-                onChange={(_, opt) => setForm((s) => ({ ...s, priority: opt.key }))}
-                disabled={submitting}
-              />
-            </div>
-            <Checkbox
-              label="Pin this announcement (shows at top for residents)"
-              checked={form.pinned}
-              onChange={(_, v) => setForm((s) => ({ ...s, pinned: !!v }))}
-              disabled={submitting}
-            />
-            <div className="sec-form-actions">
-              <DefaultButton text="Cancel" onClick={closeForm} disabled={submitting} />
-              <PrimaryButton type="submit" text="Publish" disabled={submitting} />
-            </div>
-          </form>
+          ))}
         </div>
       )}
 
-      <div className="sec-card">
-        <div className="sec-card-header">
-          <Text styles={T.sectionHeader}>Published Announcements</Text>
-          <span className="sec-td--caption">{announcements.length} total</span>
-        </div>
-
-        {loading ? (
-          <div className="sec-spinner-center"><Spinner label="Loading…" /></div>
-        ) : announcements.length === 0 ? (
-          <div className="sec-empty">No announcements yet. Publish one above.</div>
-        ) : (
-          <div className="sec-table-scroll">
-            <table className="sec-table sec-table--loose">
-              <thead>
-                <tr>
-                  {["Title", "Message", "Priority", "Category", ""].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {announcements.map((a) => (
-                  <AnnouncementRow key={a.id} ann={a} onDelete={setDeleteTarget} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* ── Delete Confirmation ──────────────────────────────────────────────── */}
-      <Dialog
-        hidden={!deleteTarget}
-        onDismiss={() => setDeleteTarget(null)}
-        dialogContentProps={{
-          type:    DialogType.normal,
-          title:   "Delete Announcement",
-          subText: `Delete "${deleteTarget?.title || "this announcement"}"? Residents will no longer see it.`,
-        }}
-        modalProps={{ isBlocking: true }}
-      >
-        <DialogFooter>
-          <PrimaryButton text="Delete" onClick={handleDelete} styles={dangerButtonStyles} />
-          <DefaultButton text="Cancel" onClick={() => setDeleteTarget(null)} />
-        </DialogFooter>
-      </Dialog>
+      <NewAnnouncementDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={(a) => a && setAnnouncements((prev) => [a, ...prev])}
+      />
+      {confirmDialog}
     </div>
   );
 }

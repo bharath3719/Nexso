@@ -1,213 +1,191 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Dropdown, IconButton, MessageBar, MessageBarType,
-  Modal, PrimaryButton, DefaultButton, Stack, Text,
-} from "@fluentui/react";
-import { useJsonData } from "../../hooks/useJsonData.js";
-import { TicketsTable, raisedByColumn, vendorColumn } from "../../components/tickets/TicketsTable.jsx";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { T } from "../../styles/typography.js";
-import { ticketStatuses } from "../../constants.js";
-import { formatDate } from "../../utils/formatDate.js";
-import { api } from "../../services/api.js";
-import "../../styles/Complaints.css";
+/**
+ * Complaints.jsx (Nexso Admin)
+ * ─────────────────────────────
+ * Every ticket on the platform (the latest 200, the API's cap): status tabs,
+ * search, sortable / paged table. Opening a ticket gives the same assign /
+ * status sheet as the Dashboard. The status filter lives in `?status=`, so the
+ * Dashboard's tiles land on the right tab.
+ */
 
-// Fluent pseudo-state styles for the white close button can't live in a plain
-// CSS file (rootHovered / rootPressed are Fluent-specific slots), so they're
-// extracted here as a constant rather than inlined at the call-site.
-const modalCloseBtnStyles = {
-  root:         { color: "#fff" },
-  rootHovered:  { color: "#fff",                 background: "rgba(255,255,255,0.15)" },
-  rootPressed:  { color: "#ddd",                 background: "rgba(255,255,255,0.25)" },
-  rootDisabled: { color: "rgba(255,255,255,0.4)" },
-};
+import * as React from "react";
+import { useSearchParams } from "react-router-dom";
+import { Inbox, RefreshCw, Search, SearchX } from "lucide-react";
+import { cn } from "cn";
 
-export function ComplaintsPage() {
-  const { loading, data, error, refetch } = useJsonData('/api/tickets?limit=200');
-  const { data: vendorsData }             = useJsonData('/api/vendors?limit=200');
-  const complaints = data?.tickets   || [];
-  const vendors    = vendorsData?.vendors || [];
-  const pageSize   = 10;
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { TICKET_STATUS } from "@/components/blocks/TicketStatusBadge";
+import { Toast, useShowToast } from "@/components/blocks/Toast";
+import { ErrorBanner } from "@/components/shared/ErrorBanner";
+import { AdminTicketSheet, useAdminTickets, useVendors } from "./AdminTicketSheet.jsx";
+import { AdminTicketsTable } from "./AdminTicketsTable.jsx";
 
-  const [showFilters,        setShowFilters]        = useState(false);
-  const [modalOpen,          setModalOpen]          = useState(false);
-  const [selectedComplaint,  setSelectedComplaint]  = useState(null);
-  const [statusValue,        setStatusValue]        = useState("");
-  const [vendorValue,        setVendorValue]        = useState("");
-  const [saving,             setSaving]             = useState(false);
-  const [saveError,          setSaveError]          = useState("");
+const PAGE_SIZE = 15;
+const POLL_MS = 30_000;
 
-  const isMountedRef = useRef(true);
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => { isMountedRef.current = false; };
-  }, []);
+const FILTERS = [
+  { value: "ALL", label: "All" },
+  ...Object.entries(TICKET_STATUS).map(([value, s]) => ({ value, label: s.label })),
+];
 
-  const vendorOptions = useMemo(() => [
-    { key: "", text: "Unassigned" },
-    ...vendors
-      .filter((v) => v.active !== false)
-      .map((v) => {
-        const key   = (v.id ?? v.vendor_id ?? v.code ?? v.name ?? `${v}`).toString();
-        const label = v.name || v.vendor_name || v.code || `Vendor ${v.id || v.vendor_id || v.code || ""}`;
-        return { key, text: label };
-      }),
-  ], [vendors]);
+const SEARCH_FIELDS = [
+  "ticket_id", "id", "category", "description", "raised_by_name", "raised_by_number",
+  "society_name", "raised_by_apartment", "vendor_name",
+];
 
-  const openModal = (item) => {
-    setSelectedComplaint(item);
-    setStatusValue(item?.status || "OPEN");
-    const rawVendorId    = item?.vendor_id;
-    const matchedOption  = vendorOptions.find((o) => o.key !== "" && o.key === rawVendorId?.toString());
-    if (rawVendorId && !matchedOption) {
-      console.warn(`[ComplaintsPage] vendor_id "${rawVendorId}" on ticket #${item?.id} has no matching vendor option.`);
-    }
-    setVendorValue(matchedOption ? matchedOption.key : "");
-    setSaveError("");
-    setModalOpen(true);
-  };
+const matches = (t, q) => SEARCH_FIELDS.some((f) => String(t[f] ?? "").toLowerCase().includes(q));
 
-  const handleClose = () => { if (saving) return; setModalOpen(false); };
-
-  const handleSave = async () => {
-    if (!selectedComplaint) return;
-    setSaving(true);
-    setSaveError("");
-    try {
-      await api.tickets.update(selectedComplaint.id, {
-        status:    statusValue,
-        vendor_id: vendorValue || null,
-      });
-      if (!isMountedRef.current) return;
-      setModalOpen(false);
-      if (typeof refetch === "function") refetch();
-    } catch (err) {
-      if (!isMountedRef.current) return;
-      setSaveError(err.message || "Failed to save. Please try again.");
-    } finally {
-      if (isMountedRef.current) setSaving(false);
-    }
-  };
-
+function ListSkeleton() {
   return (
-    <Stack tokens={{ childrenGap: 20 }} className="cp-root">
-      {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
-
-      <PageHeader
-        title="Complaints"
-        action={
-          <IconButton
-            iconProps={{ iconName: showFilters ? "FilterSolid" : "Filter" }}
-            title="Toggle filters"
-            ariaLabel="Toggle filters"
-            className="cp-filter-btn"
-            onClick={() => setShowFilters((v) => !v)}
-          />
-        }
-      />
-
-      <TicketsTable
-        items={complaints}
-        loading={loading}
-        emptyLabel="No complaints yet."
-        pageSize={pageSize}
-        showFilters={showFilters}
-        onAction={openModal}
-        actionLabel="Manage"
-        actionFirst
-        extraColumns={complaintExtraColumns}
-      />
-
-      <Modal isOpen={modalOpen} onDismiss={handleClose} isBlocking={false}>
-        <Stack className="cp-modal-wrap">
-          {/* ── Header ── */}
-          <Stack
-            horizontal
-            verticalAlign="center"
-            horizontalAlign="space-between"
-            className="cp-modal-header"
-          >
-            <Stack tokens={{ childrenGap: 4 }}>
-              <Text styles={T.modalHeader} className="cp-modal-header-title">
-                Manage Complaint
-              </Text>
-              {selectedComplaint && (
-                <Text styles={T.caption} className="cp-modal-header-subtitle">
-                  ID #{selectedComplaint.id} · {formatDate(selectedComplaint.created_at)}
-                </Text>
-              )}
-            </Stack>
-            <IconButton
-              iconProps={{ iconName: "Cancel" }}
-              ariaLabel="Close"
-              onClick={handleClose}
-              disabled={saving}
-              styles={modalCloseBtnStyles}
-            />
-          </Stack>
-
-          {/* ── Body ── */}
-          <Stack tokens={{ childrenGap: 16 }} className="cp-modal-body">
-            {/* Info tiles */}
-            {selectedComplaint && (
-              <Stack horizontal wrap tokens={{ childrenGap: 12 }}>
-                <Stack className="cp-info-card" tokens={{ childrenGap: 4 }}>
-                  <Text styles={T.caption} className="cp-card-label">Category</Text>
-                  <Text styles={T.sectionHeader}>{selectedComplaint.category || "—"}</Text>
-                </Stack>
-
-                <Stack className="cp-info-card" tokens={{ childrenGap: 4 }}>
-                  <Text styles={T.caption} className="cp-card-label">Current Status</Text>
-                  <Text styles={T.sectionHeader} className="cp-card-status">
-                    {selectedComplaint.status || "OPEN"}
-                  </Text>
-                </Stack>
-
-                <Stack className="cp-info-card--full" tokens={{ childrenGap: 4 }}>
-                  <Text styles={T.caption} className="cp-card-label">Description</Text>
-                  <Text styles={T.tableSecondary}>
-                    {selectedComplaint.description || "No description provided."}
-                  </Text>
-                </Stack>
-              </Stack>
-            )}
-
-            {/* Controls */}
-            <Stack horizontal wrap tokens={{ childrenGap: 12 }}>
-              <Stack grow className="cp-dropdown-col" tokens={{ childrenGap: 6 }}>
-                <Dropdown
-                  label="Status"
-                  options={ticketStatuses.map((s) => ({ key: s.key, text: s.label }))}
-                  selectedKey={statusValue}
-                  onChange={(_e, option) => setStatusValue((option?.key || "OPEN").toString())}
-                />
-                <Text styles={T.caption}>Move the complaint through your workflow.</Text>
-              </Stack>
-
-              <Stack grow className="cp-dropdown-col" tokens={{ childrenGap: 6 }}>
-                <Dropdown
-                  label="Assign Vendor"
-                  options={vendorOptions}
-                  selectedKey={vendorValue}
-                  onChange={(_e, option) => setVendorValue(option?.key?.toString() || "")}
-                />
-                <Text styles={T.caption}>Choose an active vendor or keep it unassigned.</Text>
-              </Stack>
-            </Stack>
-
-            {saveError && <MessageBar messageBarType={MessageBarType.error}>{saveError}</MessageBar>}
-
-            <Stack horizontal horizontalAlign="end" tokens={{ childrenGap: 8 }}>
-              <DefaultButton text="Cancel"                       onClick={handleClose} disabled={saving} />
-              <PrimaryButton text={saving ? "Saving..." : "Save"} onClick={handleSave}  disabled={saving} />
-            </Stack>
-          </Stack>
-        </Stack>
-      </Modal>
-    </Stack>
+    <div className="divide-y">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-6 py-4">
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-72 max-w-full" />
+          </div>
+          <Skeleton className="h-5 w-20 rounded-full" />
+        </div>
+      ))}
+    </div>
   );
 }
 
-// Extra columns appended to TicketsTable for the complaints context.
-// Defined outside the component so the array reference is stable (no useMemo needed).
-const complaintExtraColumns = [raisedByColumn, vendorColumn];
+export function ComplaintsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const param = searchParams.get("status");
+  const status = FILTERS.some((f) => f.value === param) ? param : "ALL";
+  const setStatus = (v) => setSearchParams(v === "ALL" ? {} : { status: v }, { replace: true });
+
+  const [query, setQuery] = React.useState("");
+  const { tickets, loading, refreshing, error, reload, replace, limit } = useAdminTickets({ pollMs: POLL_MS });
+  const vendors = useVendors();
+  const [toast, showToast] = useShowToast();
+
+  const [selectedId, setSelectedId] = React.useState(null);
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const selected = tickets.find((t) => t.id === selectedId) ?? null;
+  const openTicket = React.useCallback((t) => { setSelectedId(t.id); setSheetOpen(true); }, []);
+
+  const counts = React.useMemo(() => {
+    const c = { ALL: tickets.length };
+    for (const t of tickets) c[t.status] = (c[t.status] || 0) + 1;
+    return c;
+  }, [tickets]);
+
+  const q = query.trim().toLowerCase();
+  const inTab = React.useMemo(
+    () => (status === "ALL" ? tickets : tickets.filter((t) => t.status === status)),
+    [tickets, status],
+  );
+  const visible = React.useMemo(() => (q ? inTab.filter((t) => matches(t, q)) : inTab), [inTab, q]);
+
+  const filterLabel = FILTERS.find((f) => f.value === status)?.label ?? "";
+
+  const onSaved = (t) => {
+    replace(t);
+    showToast(`${t.ticket_id || `Ticket #${t.id}`} saved.`);
+  };
+
+  let body;
+  if (loading) {
+    body = <ListSkeleton />;
+  } else if (inTab.length === 0) {
+    body = status === "ALL"
+      ? <EmptyState icon={Inbox} title="No tickets yet">When a resident reports a problem on WhatsApp, it lands here.</EmptyState>
+      : <EmptyState icon={Inbox} title={`No ${filterLabel.toLowerCase()} tickets`}>Try another status.</EmptyState>;
+  } else if (visible.length === 0) {
+    body = (
+      <EmptyState icon={SearchX} title={`Nothing matches “${query.trim()}”`}>
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setQuery("")}>Clear search</Button>
+      </EmptyState>
+    );
+  } else {
+    body = (
+      <AdminTicketsTable
+        tickets={visible}
+        onOpen={openTicket}
+        pageSize={PAGE_SIZE}
+        resetKey={`${status}|${q}`}
+      />
+    );
+  }
+
+  return (
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <PageHeader
+        title="Complaints"
+        description="Every ticket raised on WhatsApp, across all societies. Open one to assign a vendor or move it along."
+        actions={
+          <Button variant="outline" size="sm" onClick={reload} disabled={loading || refreshing}>
+            <RefreshCw className={cn((loading || refreshing) && "animate-spin")} aria-hidden="true" />
+            Refresh
+          </Button>
+        }
+      />
+
+      <ErrorBanner message={error} onRetry={reload} />
+
+      <Card className="gap-0 overflow-hidden py-0">
+        <div className="flex flex-col gap-3 border-b p-4 @3xl/page:flex-row @3xl/page:items-center @3xl/page:justify-between">
+          <Tabs value={status} onValueChange={setStatus} className="min-w-0">
+            <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <TabsList aria-label="Filter by status">
+                {FILTERS.map((f) => {
+                  const n = counts[f.value] || 0;
+                  return (
+                    <TabsTrigger
+                      key={f.value}
+                      value={f.value}
+                      aria-label={!loading ? `${f.label}, ${n}` : undefined}
+                      className="group/trigger px-3"
+                    >
+                      {f.label}
+                      {!loading && n > 0 && (
+                        <span className="rounded-full bg-foreground/8 px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums group-data-[state=active]/trigger:bg-brand-navy group-data-[state=active]/trigger:text-white">
+                          {n}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </div>
+          </Tabs>
+
+          <div className="relative @3xl/page:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search tickets, residents, societies"
+              aria-label="Search tickets"
+              className="pl-8"
+            />
+          </div>
+        </div>
+
+        <CardContent className="px-0">{body}</CardContent>
+      </Card>
+
+      {!loading && tickets.length === limit && (
+        <p className="-mt-3 text-xs text-muted-foreground">Showing the latest {limit} tickets.</p>
+      )}
+
+      <AdminTicketSheet
+        ticket={selected}
+        open={sheetOpen && !!selected}
+        onOpenChange={setSheetOpen}
+        vendors={vendors}
+        onSaved={onSaved}
+      />
+      <Toast msg={toast} />
+    </div>
+  );
+}

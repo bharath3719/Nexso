@@ -10,13 +10,37 @@
  *  - Maintenance Fund / Sinking Fund / Corpus Fund
  */
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Text, Spinner, PrimaryButton, DefaultButton } from "@fluentui/react";
-import { api } from "../../services/api.js";
-import { ErrorBanner, getErrMsg } from "../../components/shared/ErrorBanner.jsx";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
+import * as React from "react";
+import {
+  CalendarRange, ChartPie, Download, HandCoins, Info, LoaderCircle, MoreHorizontal, Pencil, Plus,
+  ReceiptText, Trash2,
+} from "lucide-react";
+import { cn } from "cn";
 
-// ── Constants ─────────────────────────────────────────────────────────────────
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { useConfirm } from "@/components/blocks/ConfirmDialog";
+import { DatePicker, toDateString } from "@/components/blocks/DatePicker";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { Field, FormError } from "@/components/blocks/Field";
+import { MonthPicker } from "@/components/blocks/MonthPicker";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { SimpleSelect } from "@/components/blocks/SimpleSelect";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+
+// ── Constants ───────────────────────────────────────────────────────────────
 
 export const EXPENSE_CATEGORIES = [
   {
@@ -77,23 +101,28 @@ const INCOME_CATEGORIES = [
 ];
 
 const PAYMENT_MODES = [
-  { key: "BANK_TRANSFER", label: "Bank Transfer / NEFT / RTGS" },
-  { key: "UPI",           label: "UPI" },
-  { key: "CHEQUE",        label: "Cheque" },
-  { key: "CASH",          label: "Cash" },
-  { key: "OTHER",         label: "Other" },
+  { key: "BANK_TRANSFER", label: "Bank Transfer / NEFT / RTGS", short: "Bank" },
+  { key: "UPI",           label: "UPI",                         short: "UPI" },
+  { key: "CHEQUE",        label: "Cheque",                      short: "Cheque" },
+  { key: "CASH",          label: "Cash",                        short: "Cash" },
+  { key: "OTHER",         label: "Other",                       short: "Other" },
 ];
 
 const FUND_SOURCES = [
-  { key: "MAINTENANCE_FUND", label: "Maintenance Fund (Day-to-day)" },
-  { key: "SINKING_FUND",     label: "Sinking Fund (Major repairs)" },
-  { key: "CORPUS_FUND",      label: "Corpus Fund (Reserve)" },
-  { key: "OTHER",            label: "Other" },
+  { key: "MAINTENANCE_FUND", label: "Maintenance Fund (Day-to-day)", short: "Maintenance", pill: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  { key: "SINKING_FUND",     label: "Sinking Fund (Major repairs)",   short: "Sinking",     pill: "bg-amber-50 text-amber-700 ring-amber-600/20" },
+  { key: "CORPUS_FUND",      label: "Corpus Fund (Reserve)",          short: "Corpus",      pill: "bg-violet-50 text-violet-700 ring-violet-600/20" },
+  { key: "OTHER",            label: "Other",                          short: "Other",       pill: "bg-slate-100 text-slate-600 ring-slate-500/20" },
 ];
 
-const MONTHS_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const EXPENSE_TYPES = [
+  { key: "OPEX",  label: "OpEx (Recurring / Operating)" },
+  { key: "CAPEX", label: "CapEx (One-time / Capital)" },
+];
 
-// ── Utility helpers ───────────────────────────────────────────────────────────
+const toOptions = (list) => list.map((o) => ({ value: o.key, label: o.label }));
+
+// ── Utility helpers ─────────────────────────────────────────────────────────
 
 function fmt(amount) {
   const n = Number(amount) || 0;
@@ -102,266 +131,310 @@ function fmt(amount) {
 
 function fmtDate(iso) {
   if (!iso) return "—";
-  const d = new Date(iso);
-  return `${String(d.getDate()).padStart(2,"0")} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+  return new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 function monthLabel(yyyyMm) {
   if (!yyyyMm) return "";
-  const [y, m] = yyyyMm.split("-");
-  return `${MONTHS_SHORT[Number(m) - 1]} ${y}`;
+  const [y, m] = yyyyMm.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 }
 
 function currentMonth() {
-  return new Date().toISOString().slice(0, 7);
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function currentYear() {
-  return new Date().getFullYear().toString();
-}
+const catLabel    = (key) => EXPENSE_CATEGORIES.find((c) => c.key === key)?.label || key;
+const incCatLabel = (key) => INCOME_CATEGORIES.find((c) => c.key === key)?.label || key;
+const modeShort   = (key) => PAYMENT_MODES.find((m) => m.key === key)?.short || key;
 
-function catLabel(key, list = EXPENSE_CATEGORIES) {
-  return list.find((c) => c.key === key)?.label || key;
-}
+// ── Shared pieces ───────────────────────────────────────────────────────────
 
-function incCatLabel(key) {
-  return INCOME_CATEGORIES.find((c) => c.key === key)?.label || key;
-}
+const TONE_TEXT = {
+  emerald: "text-emerald-700", rose: "text-rose-700", navy: "text-brand-navy", sky: "text-sky-700",
+};
 
-// ── Shared sub-components ─────────────────────────────────────────────────────
-
-function TabBar({ tabs, active, onChange }) {
+function SummaryTile({ label, value, sub, tone = "navy", highlight }) {
   return (
-    <div style={{ display: "flex", gap: 0, borderBottom: "2px solid #e2e8f0", marginBottom: 24 }}>
-      {tabs.map((t) => (
-        <button
-          key={t.key}
-          onClick={() => onChange(t.key)}
-          style={{
-            padding: "10px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer",
-            border: "none", background: "transparent",
-            color:        active === t.key ? "#2563eb" : "#64748b",
-            borderBottom: active === t.key ? "2px solid #2563eb" : "2px solid transparent",
-            marginBottom: -2,
-          }}
-        >
-          {t.label}
-        </button>
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-1 rounded-xl border p-4 shadow-xs sm:p-5",
+        highlight ? "border-brand-navy bg-brand-navy text-white" : "bg-card",
+      )}
+    >
+      <span className={cn("text-xs font-medium", highlight ? "text-white/70" : "text-muted-foreground")}>{label}</span>
+      <span className={cn("text-2xl font-semibold tracking-tight tabular-nums", highlight ? "text-brand-yellow" : TONE_TEXT[tone])}>
+        {value}
+      </span>
+      {sub && <span className={cn("text-xs", highlight ? "text-white/60" : "text-muted-foreground")}>{sub}</span>}
+    </div>
+  );
+}
+
+function Bar({ label, amount, total, barClass = "bg-brand-sky" }) {
+  const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+        <span className="min-w-0 truncate text-foreground/80">{label}</span>
+        <span className="shrink-0 font-medium text-foreground tabular-nums">
+          {fmt(amount)} <span className="font-normal text-muted-foreground">· {pct}%</span>
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted" role="presentation">
+        <div className={cn("h-full rounded-full transition-[width] duration-500", barClass)} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function TotalLine({ label, value, className }) {
+  return (
+    <div className={cn("mt-1 flex justify-between border-t pt-3 text-sm font-semibold", className)}>
+      <span className="text-foreground/80">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function FundPill({ fund }) {
+  const f = FUND_SOURCES.find((x) => x.key === fund) || FUND_SOURCES[3];
+  return (
+    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset", f.pill)}>
+      {f.short}
+    </span>
+  );
+}
+
+function TableSkeleton({ rows = 5 }) {
+  return (
+    <div className="divide-y">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-6 py-3.5">
+          <Skeleton className="h-4 w-20" />
+          <div className="flex-1 space-y-2"><Skeleton className="h-4 w-48" /><Skeleton className="h-3 w-32" /></div>
+          <Skeleton className="h-4 w-16" />
+        </div>
       ))}
     </div>
   );
 }
 
-function MonthPicker({ value, onChange }) {
-  const months = [];
-  const now = new Date();
-  for (let i = 0; i < 24; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    months.push({ key, label: `${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}` });
-  }
+/** Coloured total strip above a ledger. */
+function LedgerTotal({ count, noun, month, total, tone }) {
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13, fontFamily: "inherit" }}
+    <div
+      className={cn(
+        "flex items-center justify-between rounded-lg border px-4 py-3",
+        tone === "income" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900",
+      )}
     >
-      {months.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-    </select>
-  );
-}
-
-function SummaryCard({ label, value, sub, color = "#1e293b", bg = "#f8fafc", highlight }) {
-  return (
-    <div style={{
-      background: highlight ? color : bg,
-      border: `1px solid ${highlight ? color : "#e2e8f0"}`,
-      borderRadius: 10, padding: "16px 20px", flex: 1, minWidth: 160,
-    }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: highlight ? "rgba(255,255,255,0.8)" : "#64748b", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
-        {label}
-      </div>
-      <div style={{ fontSize: 22, fontWeight: 800, color: highlight ? "#fff" : color }}>{value}</div>
-      {sub && <div style={{ fontSize: 12, color: highlight ? "rgba(255,255,255,0.7)" : "#94a3b8", marginTop: 4 }}>{sub}</div>}
+      <span className="text-sm font-medium">{count} {noun} · {monthLabel(month)}</span>
+      <span className="text-lg font-semibold tabular-nums">{fmt(total)}</span>
     </div>
   );
 }
 
-function CategoryBar({ label, amount, total }) {
-  const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
-  return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-        <span style={{ fontSize: 13, color: "#334155" }}>{label}</span>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>{fmt(amount)} <span style={{ color: "#94a3b8", fontWeight: 400 }}>({pct}%)</span></span>
-      </div>
-      <div style={{ height: 6, background: "#f1f5f9", borderRadius: 4, overflow: "hidden" }}>
-        <div style={{ height: "100%", width: `${pct}%`, background: "#3b82f6", borderRadius: 4, transition: "width 0.4s" }} />
-      </div>
-    </div>
-  );
-}
+// ── Expense form dialog (add / edit) ────────────────────────────────────────
 
-function SelectField({ label, value, onChange, options, required }) {
-  return (
-    <div>
-      <label style={{ fontSize: 13, fontWeight: 600, color: "#475569", display: "block", marginBottom: 5 }}>
-        {label}{required && <span style={{ color: "#ef4444" }}> *</span>}
-      </label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 14, fontFamily: "inherit", background: "#fff", boxSizing: "border-box" }}
-      >
-        <option value="">Select…</option>
-        {options.map((o) => <option key={o.key || o} value={o.key || o}>{o.label || o}</option>)}
-      </select>
-    </div>
-  );
-}
-
-function InputField({ label, type = "text", value, onChange, required, placeholder, min }) {
-  return (
-    <div>
-      <label style={{ fontSize: 13, fontWeight: 600, color: "#475569", display: "block", marginBottom: 5 }}>
-        {label}{required && <span style={{ color: "#ef4444" }}> *</span>}
-      </label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        placeholder={placeholder}
-        min={min}
-        style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 14, fontFamily: "inherit", boxSizing: "border-box" }}
-      />
-    </div>
-  );
-}
-
-// ── EXPENSE FORM (add / edit) ─────────────────────────────────────────────────
-
-const EMPTY_EXPENSE = {
-  date: new Date().toISOString().slice(0, 10),
+const emptyExpense = () => ({
+  date: toDateString(new Date()),
   category: "", subcategory: "", description: "", amount: "",
   payment_mode: "BANK_TRANSFER", fund_source: "MAINTENANCE_FUND",
   expense_type: "OPEX", payee_name: "", reference_no: "", notes: "",
-};
+});
 
-function ExpenseForm({ initial, onSave, onCancel, saving, error }) {
-  const [form, setForm] = useState(initial || EMPTY_EXPENSE);
+function ExpenseDialog({ open, initial, onOpenChange, onSave, saving, error }) {
+  const [form, setForm] = React.useState(emptyExpense);
+  const [localError, setLocalError] = React.useState("");
+
+  React.useEffect(() => {
+    if (open) { setForm(initial || emptyExpense()); setLocalError(""); }
+  }, [open, initial]);
+
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const text = (k) => (e) => set(k)(e.target.value);
 
   const selectedCat = EXPENSE_CATEGORIES.find((c) => c.key === form.category);
-  const subOptions  = selectedCat ? selectedCat.sub.map((s) => ({ key: s, label: s })) : [];
+  const subOptions  = selectedCat ? selectedCat.sub.map((s) => ({ value: s, label: s })) : [];
 
   function handleSubmit(e) {
     e.preventDefault();
+    if (!form.date)                     { setLocalError("Pick the date of the expense."); return; }
+    if (!(Number(form.amount) >= 1))    { setLocalError("Enter an amount of at least ₹1."); return; }
+    if (!form.category)                 { setLocalError("Choose a category."); return; }
+    if (!String(form.description).trim()) { setLocalError("Add a description."); return; }
+    setLocalError("");
     onSave(form);
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <InputField  label="Date"        type="date" value={form.date}        onChange={set("date")}        required />
-        <InputField  label="Amount (₹)"  type="number" value={form.amount}    onChange={set("amount")}      required min="1" placeholder="0.00" />
-      </div>
+    <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b p-6 pr-12">
+          <DialogTitle>{initial ? "Edit expense" : "Add expense"}</DialogTitle>
+          <DialogDescription>Recorded in the ledger and counted in this month's I&amp;E statement.</DialogDescription>
+        </DialogHeader>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <SelectField label="Category"    value={form.category}    onChange={(v) => setForm((f) => ({ ...f, category: v, subcategory: "" }))}
-                     options={EXPENSE_CATEGORIES.map((c) => ({ key: c.key, label: c.label }))} required />
-        <SelectField label="Sub-category" value={form.subcategory} onChange={set("subcategory")}
-                     options={subOptions} />
-      </div>
+        <form id="expense-form" onSubmit={handleSubmit} className="grid content-start gap-4 overflow-y-auto p-6">
+          <FormError message={localError || error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Date" htmlFor="exp-date" required>
+              <DatePicker id="exp-date" value={form.date} onChange={set("date")} disabled={saving} />
+            </Field>
+            <Field label="Amount" htmlFor="exp-amount" required>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">₹</span>
+                <Input id="exp-amount" type="number" min="1" step="0.01" inputMode="decimal" className="pl-7 tabular-nums"
+                  value={form.amount} onChange={text("amount")} placeholder="0.00" disabled={saving} />
+              </div>
+            </Field>
+            <Field label="Category" htmlFor="exp-cat" required>
+              <SimpleSelect id="exp-cat" value={form.category}
+                onValueChange={(v) => setForm((f) => ({ ...f, category: v, subcategory: "" }))}
+                options={toOptions(EXPENSE_CATEGORIES)} disabled={saving} />
+            </Field>
+            <Field label="Sub-category" htmlFor="exp-sub">
+              <SimpleSelect id="exp-sub" value={form.subcategory} onValueChange={set("subcategory")}
+                options={subOptions} placeholder={selectedCat ? "Select…" : "Choose a category first"}
+                disabled={saving || !selectedCat} />
+            </Field>
+          </div>
 
-      <InputField label="Description / Purpose" value={form.description} onChange={set("description")} required placeholder="e.g. April salary for security guard" />
+          <Field label="Description / purpose" htmlFor="exp-desc" required>
+            <Input id="exp-desc" value={form.description} onChange={text("description")} placeholder="e.g. April salary for security guard" disabled={saving} />
+          </Field>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
-        <SelectField label="Expense Type"  value={form.expense_type}  onChange={set("expense_type")}
-                     options={[{ key: "OPEX", label: "OpEx (Recurring / Operating)" }, { key: "CAPEX", label: "CapEx (One-time / Capital)" }]} />
-        <SelectField label="Fund / Account" value={form.fund_source} onChange={set("fund_source")}
-                     options={FUND_SOURCES} />
-        <SelectField label="Payment Mode"  value={form.payment_mode} onChange={set("payment_mode")}
-                     options={PAYMENT_MODES} />
-      </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Expense type" htmlFor="exp-type">
+              <SimpleSelect id="exp-type" value={form.expense_type} onValueChange={set("expense_type")} options={toOptions(EXPENSE_TYPES)} disabled={saving} />
+            </Field>
+            <Field label="Fund / account" htmlFor="exp-fund">
+              <SimpleSelect id="exp-fund" value={form.fund_source} onValueChange={set("fund_source")} options={toOptions(FUND_SOURCES)} disabled={saving} />
+            </Field>
+            <Field label="Payment mode" htmlFor="exp-mode">
+              <SimpleSelect id="exp-mode" value={form.payment_mode} onValueChange={set("payment_mode")} options={toOptions(PAYMENT_MODES)} disabled={saving} />
+            </Field>
+          </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <InputField label="Payee Name"         value={form.payee_name}   onChange={set("payee_name")}   placeholder="Name of vendor / contractor" />
-        <InputField label="Ref No. / Cheque / UTR" value={form.reference_no} onChange={set("reference_no")} placeholder="Bill no., cheque no., UTR…" />
-      </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Payee name" htmlFor="exp-payee">
+              <Input id="exp-payee" value={form.payee_name || ""} onChange={text("payee_name")} placeholder="Name of vendor / contractor" disabled={saving} />
+            </Field>
+            <Field label="Ref no. / cheque / UTR" htmlFor="exp-ref">
+              <Input id="exp-ref" value={form.reference_no || ""} onChange={text("reference_no")} placeholder="Bill no., cheque no., UTR…" disabled={saving} />
+            </Field>
+          </div>
 
-      <div>
-        <label style={{ fontSize: 13, fontWeight: 600, color: "#475569", display: "block", marginBottom: 5 }}>Notes (optional)</label>
-        <textarea value={form.notes} onChange={(e) => set("notes")(e.target.value)} rows={2}
-          style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 14, fontFamily: "inherit", resize: "vertical", boxSizing: "border-box" }} />
-      </div>
+          <Field label="Notes" htmlFor="exp-notes" hint="Optional">
+            <Textarea id="exp-notes" value={form.notes || ""} onChange={text("notes")} rows={2} className="min-h-16" disabled={saving} />
+          </Field>
+        </form>
 
-      <ErrorBanner message={error} />
-
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <DefaultButton text="Cancel" onClick={onCancel} disabled={saving} />
-        <PrimaryButton type="submit" text={saving ? "Saving…" : "Save Expense"} disabled={saving} />
-      </div>
-    </form>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
+          <Button type="submit" form="expense-form" disabled={saving}>
+            {saving && <LoaderCircle className="animate-spin" />}
+            {saving ? "Saving…" : "Save expense"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// ── INCOME FORM ───────────────────────────────────────────────────────────────
+// ── Income form dialog ──────────────────────────────────────────────────────
 
-const EMPTY_INCOME = {
-  date: new Date().toISOString().slice(0, 10),
+const emptyIncome = () => ({
+  date: toDateString(new Date()),
   category: "", description: "", amount: "",
   payer_name: "", reference_no: "", payment_mode: "BANK_TRANSFER", notes: "",
-};
+});
 
-function IncomeForm({ onSave, onCancel, saving, error }) {
-  const [form, setForm] = useState(EMPTY_INCOME);
+function IncomeDialog({ open, onOpenChange, onSave, saving, error }) {
+  const [form, setForm] = React.useState(emptyIncome);
+  const [localError, setLocalError] = React.useState("");
+
+  React.useEffect(() => {
+    if (open) { setForm(emptyIncome()); setLocalError(""); }
+  }, [open]);
+
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const text = (k) => (e) => set(k)(e.target.value);
 
   function handleSubmit(e) {
     e.preventDefault();
+    if (!form.date)                       { setLocalError("Pick the date it was received."); return; }
+    if (!(Number(form.amount) >= 1))      { setLocalError("Enter an amount of at least ₹1."); return; }
+    if (!form.category)                   { setLocalError("Choose a category."); return; }
+    if (!String(form.description).trim()) { setLocalError("Add a description."); return; }
+    setLocalError("");
     onSave(form);
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <InputField label="Date"       type="date"   value={form.date}     onChange={set("date")}     required />
-        <InputField label="Amount (₹)" type="number" value={form.amount}   onChange={set("amount")}   required min="1" placeholder="0.00" />
-      </div>
+    <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b p-6 pr-12">
+          <DialogTitle>Add other income</DialogTitle>
+          <DialogDescription>Anything beyond maintenance dues: parking, hall bookings, interest and so on.</DialogDescription>
+        </DialogHeader>
 
-      <SelectField label="Income Category" value={form.category} onChange={set("category")}
-                   options={INCOME_CATEGORIES} required />
+        <form id="income-form" onSubmit={handleSubmit} className="grid content-start gap-4 overflow-y-auto p-6">
+          <FormError message={localError || error} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Date" htmlFor="inc-date" required>
+              <DatePicker id="inc-date" value={form.date} onChange={set("date")} disabled={saving} />
+            </Field>
+            <Field label="Amount" htmlFor="inc-amount" required>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">₹</span>
+                <Input id="inc-amount" type="number" min="1" step="0.01" inputMode="decimal" className="pl-7 tabular-nums"
+                  value={form.amount} onChange={text("amount")} placeholder="0.00" disabled={saving} />
+              </div>
+            </Field>
+          </div>
+          <Field label="Income category" htmlFor="inc-cat" required>
+            <SimpleSelect id="inc-cat" value={form.category} onValueChange={set("category")} options={toOptions(INCOME_CATEGORIES)} disabled={saving} />
+          </Field>
+          <Field label="Description" htmlFor="inc-desc" required>
+            <Input id="inc-desc" value={form.description} onChange={text("description")} placeholder="e.g. Hall booking by Flat 204 for birthday party" disabled={saving} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Received from" htmlFor="inc-from">
+              <Input id="inc-from" value={form.payer_name} onChange={text("payer_name")} placeholder="Name / flat no." disabled={saving} />
+            </Field>
+            <Field label="Reference no." htmlFor="inc-ref">
+              <Input id="inc-ref" value={form.reference_no} onChange={text("reference_no")} placeholder="UTR / cheque no." disabled={saving} />
+            </Field>
+            <Field label="Payment mode" htmlFor="inc-mode">
+              <SimpleSelect id="inc-mode" value={form.payment_mode} onValueChange={set("payment_mode")} options={toOptions(PAYMENT_MODES)} disabled={saving} />
+            </Field>
+          </div>
+        </form>
 
-      <InputField label="Description" value={form.description} onChange={set("description")} required
-                  placeholder="e.g. Hall booking by Flat 204 for birthday party" />
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
-        <InputField label="Received From"  value={form.payer_name}   onChange={set("payer_name")}   placeholder="Name / Flat no." />
-        <InputField label="Reference No."  value={form.reference_no} onChange={set("reference_no")} placeholder="UTR / Cheque no." />
-        <SelectField label="Payment Mode"  value={form.payment_mode} onChange={set("payment_mode")} options={PAYMENT_MODES} />
-      </div>
-
-      <ErrorBanner message={error} />
-
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <DefaultButton text="Cancel" onClick={onCancel} disabled={saving} />
-        <PrimaryButton type="submit" text={saving ? "Saving…" : "Save Income Entry"} disabled={saving} />
-      </div>
-    </form>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
+          <Button type="submit" form="income-form" disabled={saving}>
+            {saving && <LoaderCircle className="animate-spin" />}
+            {saving ? "Saving…" : "Save income entry"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// ── TAB: Overview (I&E Statement) ─────────────────────────────────────────────
+// ── Tab: Overview (I&E statement) ───────────────────────────────────────────
 
 function OverviewTab() {
-  const [month,   setMonth]   = useState(currentMonth());
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState("");
+  const [month,   setMonth]   = React.useState(currentMonth());
+  const [summary, setSummary] = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error,   setError]   = React.useState("");
 
-  const load = useCallback(() => {
+  const load = React.useCallback(() => {
     setLoading(true);
     setError("");
     api.secretary.expenses.summary(month)
@@ -370,151 +443,112 @@ function OverviewTab() {
       .finally(() => setLoading(false));
   }, [month]);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
-  const surplusColor = summary
-    ? (summary.surplus_deficit >= 0 ? "#16a34a" : "#dc2626")
-    : "#1e293b";
+  const s = summary;
+  const surplus = s ? s.surplus_deficit >= 0 : true;
+  const byCategory = s?.expenses?.by_category || [];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Month selector */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Text styles={{ root: { fontWeight: 600, fontSize: 14, color: "#475569" } }}>I&amp;E Statement for</Text>
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center gap-3">
         <MonthPicker value={month} onChange={setMonth} />
-        <Text styles={{ root: { fontSize: 12, color: "#94a3b8" } }}>
-          (Income &amp; Expenditure — cooperative society format)
-        </Text>
+        <span className="text-xs text-muted-foreground">Income &amp; Expenditure, cooperative society format</span>
       </div>
 
-      {loading && <Spinner label="Loading…" />}
       <ErrorBanner message={error} onRetry={load} />
 
-      {summary && !loading && (
-        <>
-          {/* Summary stat cards */}
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-            <SummaryCard
-              label="Total Income"
-              value={fmt(summary.income.total)}
-              sub={`Dues: ${fmt(summary.income.maintenance_collected)} + Other: ${fmt(summary.income.other_income)}`}
-              color="#16a34a"
+      {loading && !s ? (
+        <div className="grid gap-4">
+          <div className="grid gap-3 @3xl/page:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
+          <div className="grid gap-4 @4xl/page:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-64 rounded-xl" />)}</div>
+        </div>
+      ) : s && s.income && s.expenses ? (
+        <div className={cn("grid gap-4 transition-opacity", loading && "opacity-60")}>
+          <div className="grid gap-3 @3xl/page:grid-cols-3">
+            <SummaryTile
+              label="Total income"
+              value={fmt(s.income.total)}
+              sub={`Dues ${fmt(s.income.maintenance_collected)} + other ${fmt(s.income.other_income)}`}
+              tone="emerald"
             />
-            <SummaryCard
-              label="Total Expenditure"
-              value={fmt(summary.expenses.total)}
-              sub={`${summary.expenses.by_category.length} categor${summary.expenses.by_category.length !== 1 ? "ies" : "y"}`}
-              color="#dc2626"
+            <SummaryTile
+              label="Total expenditure"
+              value={fmt(s.expenses.total)}
+              sub={`${byCategory.length} categor${byCategory.length !== 1 ? "ies" : "y"}`}
+              tone="rose"
             />
-            <SummaryCard
-              label={summary.surplus_deficit >= 0 ? "Net Surplus" : "Net Deficit"}
-              value={fmt(Math.abs(summary.surplus_deficit))}
-              sub={monthLabel(summary.month)}
-              color={surplusColor}
+            <SummaryTile
+              label={surplus ? "Net surplus" : "Net deficit"}
+              value={fmt(Math.abs(s.surplus_deficit))}
+              sub={monthLabel(s.month)}
               highlight
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-            {/* Expenditure breakdown */}
-            <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: "#1e293b", marginBottom: 16 }}>
-                Expenditure by Category
-              </div>
-              {summary.expenses.by_category.length === 0 ? (
-                <p style={{ color: "#94a3b8", fontSize: 13 }}>No expenses recorded this month.</p>
-              ) : (
-                summary.expenses.by_category.map((row) => (
-                  <CategoryBar
-                    key={row.category}
-                    label={catLabel(row.category)}
-                    amount={Number(row.total)}
-                    total={summary.expenses.total}
-                  />
-                ))
-              )}
-              {summary.expenses.by_category.length > 0 && (
-                <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-                  <span style={{ fontSize: 13, color: "#475569" }}>Total Expenditure</span>
-                  <span style={{ fontSize: 14, color: "#dc2626" }}>{fmt(summary.expenses.total)}</span>
-                </div>
-              )}
-            </div>
+          <div className="grid items-start gap-4 @4xl/page:grid-cols-2">
+            <Card className="gap-4">
+              <CardHeader><CardTitle className="text-base">Expenditure by category</CardTitle></CardHeader>
+              <CardContent className="grid gap-3">
+                {byCategory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No expenses recorded this month.</p>
+                ) : (
+                  <>
+                    {byCategory.map((row) => (
+                      <Bar key={row.category} label={catLabel(row.category)} amount={Number(row.total)} total={s.expenses.total} />
+                    ))}
+                    <TotalLine label="Total expenditure" value={fmt(s.expenses.total)} className="text-rose-700" />
+                  </>
+                )}
+              </CardContent>
+            </Card>
 
-            {/* Income breakdown */}
-            <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: 20 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: "#1e293b", marginBottom: 16 }}>
-                Income Breakdown
-              </div>
-              <div style={{ marginBottom: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                  <span style={{ fontSize: 13, color: "#334155" }}>Maintenance Dues Collected</span>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>{fmt(summary.income.maintenance_collected)}</span>
-                </div>
-                <div style={{ height: 6, background: "#f1f5f9", borderRadius: 4 }}>
-                  <div style={{ height: "100%", width: summary.income.total > 0 ? `${(summary.income.maintenance_collected / summary.income.total) * 100}%` : "0%", background: "#22c55e", borderRadius: 4 }} />
-                </div>
-              </div>
-              {summary.other_income_by_category.map((row) => (
-                <div key={row.category} style={{ marginBottom: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, color: "#334155" }}>{incCatLabel(row.category)}</span>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>{fmt(row.total)}</span>
-                  </div>
-                  <div style={{ height: 6, background: "#f1f5f9", borderRadius: 4 }}>
-                    <div style={{ height: "100%", width: summary.income.total > 0 ? `${(Number(row.total) / summary.income.total) * 100}%` : "0%", background: "#a3e635", borderRadius: 4 }} />
-                  </div>
-                </div>
-              ))}
-              <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-                <span style={{ fontSize: 13, color: "#475569" }}>Total Income</span>
-                <span style={{ fontSize: 14, color: "#16a34a" }}>{fmt(summary.income.total)}</span>
-              </div>
+            <Card className="gap-4">
+              <CardHeader><CardTitle className="text-base">Income breakdown</CardTitle></CardHeader>
+              <CardContent className="grid gap-3">
+                <Bar label="Maintenance dues collected" amount={Number(s.income.maintenance_collected)} total={s.income.total} barClass="bg-emerald-500" />
+                {(s.other_income_by_category || []).map((row) => (
+                  <Bar key={row.category} label={incCatLabel(row.category)} amount={Number(row.total)} total={s.income.total} barClass="bg-emerald-300" />
+                ))}
+                <TotalLine label="Total income" value={fmt(s.income.total)} className="text-emerald-700" />
 
-              {/* Surplus / Deficit */}
-              <div style={{
-                marginTop: 12, padding: "12px 14px", borderRadius: 8,
-                background: summary.surplus_deficit >= 0 ? "#f0fdf4" : "#fef2f2",
-                border: `1px solid ${summary.surplus_deficit >= 0 ? "#86efac" : "#fca5a5"}`,
-              }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: surplusColor }}>
-                    {summary.surplus_deficit >= 0 ? "Net Surplus" : "Net Deficit"}
-                  </span>
-                  <span style={{ fontSize: 16, fontWeight: 800, color: surplusColor }}>
-                    {fmt(Math.abs(summary.surplus_deficit))}
-                  </span>
+                <div className={cn("mt-2 rounded-lg border p-4", surplus ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50")}>
+                  <div className={cn("flex items-baseline justify-between font-semibold", surplus ? "text-emerald-800" : "text-rose-800")}>
+                    <span className="text-sm">{surplus ? "Net surplus" : "Net deficit"}</span>
+                    <span className="text-lg tabular-nums">{fmt(Math.abs(s.surplus_deficit))}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {surplus
+                      ? "Society is in surplus this month. Consider transferring excess to the Sinking Fund."
+                      : "Society is in deficit this month. Review high-spend categories."}
+                  </p>
                 </div>
-                <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>
-                  {summary.surplus_deficit >= 0
-                    ? "Society is in surplus this month. Consider transferring excess to Sinking Fund."
-                    : "Society is in deficit this month. Review high-spend categories."}
-                </div>
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           </div>
-        </>
-      )}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-// ── TAB: Expenses (ledger) ────────────────────────────────────────────────────
+// ── Tab: Expense ledger ─────────────────────────────────────────────────────
 
 function ExpensesTab() {
-  const [month,      setMonth]      = useState(currentMonth());
-  const [catFilter,  setCatFilter]  = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
-  const [expenses,   setExpenses]   = useState([]);
-  const [loading,    setLoading]    = useState(true);
-  const [error,      setError]      = useState("");
+  const [month,      setMonth]      = React.useState(currentMonth());
+  const [catFilter,  setCatFilter]  = React.useState("");
+  const [typeFilter, setTypeFilter] = React.useState("");
+  const [expenses,   setExpenses]   = React.useState([]);
+  const [loading,    setLoading]    = React.useState(true);
+  const [error,      setError]      = React.useState("");
 
-  const [showForm,   setShowForm]   = useState(false);
-  const [editing,    setEditing]    = useState(null);
-  const [saving,     setSaving]     = useState(false);
-  const [formError,  setFormError]  = useState("");
+  const [formOpen,  setFormOpen]  = React.useState(false);
+  const [editing,   setEditing]   = React.useState(null);
+  const [saving,    setSaving]    = React.useState(false);
+  const [formError, setFormError] = React.useState("");
+  const [confirm, confirmDialog] = useConfirm();
 
-  const load = useCallback(() => {
+  const load = React.useCallback(() => {
     setLoading(true);
     setError("");
     const params = { month };
@@ -526,21 +560,20 @@ function ExpensesTab() {
       .finally(() => setLoading(false));
   }, [month, catFilter, typeFilter]);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
+
+  const openAdd  = () => { setEditing(null); setFormError(""); setFormOpen(true); };
+  const openEdit = (exp) => { setEditing({ ...exp, date: exp.date?.slice(0, 10) }); setFormError(""); setFormOpen(true); };
 
   async function handleSave(form) {
     setSaving(true);
     setFormError("");
     try {
-      if (editing) {
-        await api.secretary.expenses.update(editing.id, form);
-      } else {
-        await api.secretary.expenses.create(form);
-      }
-      setShowForm(false);
-      setEditing(null);
+      if (editing) await api.secretary.expenses.update(editing.id, form);
+      else         await api.secretary.expenses.create(form);
+      setFormOpen(false);
       load();
     } catch (err) {
       setFormError(getErrMsg(err));
@@ -550,7 +583,13 @@ function ExpensesTab() {
   }
 
   async function handleDelete(exp) {
-    if (!window.confirm(`Delete expense "${exp.description}" (${fmt(exp.amount)})?`)) return;
+    const ok = await confirm({
+      title: "Delete this expense?",
+      description: `“${exp.description}” (${fmt(exp.amount)}) will be removed from the ledger.`,
+      confirmText: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.secretary.expenses.delete(exp.id);
       load();
@@ -559,156 +598,120 @@ function ExpensesTab() {
     }
   }
 
+  const head = "text-xs font-medium text-muted-foreground";
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Filters */}
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-        <MonthPicker value={month} onChange={setMonth} />
-
-        <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}
-          style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13, fontFamily: "inherit" }}>
-          <option value="">All Categories</option>
-          {EXPENSE_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-        </select>
-
-        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-          style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13, fontFamily: "inherit" }}>
-          <option value="">All Types</option>
-          <option value="OPEX">OpEx Only</option>
-          <option value="CAPEX">CapEx Only</option>
-        </select>
-
-        <div style={{ marginLeft: "auto" }}>
-          <PrimaryButton
-            text="+ Add Expense"
-            onClick={() => { setShowForm(true); setEditing(null); setFormError(""); }}
-          />
-        </div>
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <MonthPicker value={month} onChange={setMonth} className="h-8" />
+        <SimpleSelect value={catFilter} onValueChange={setCatFilter} size="sm" className="w-52" aria-label="Category"
+          options={[{ value: "", label: "All categories" }, ...toOptions(EXPENSE_CATEGORIES)]} />
+        <SimpleSelect value={typeFilter} onValueChange={setTypeFilter} size="sm" className="w-36" aria-label="Expense type"
+          options={[{ value: "", label: "All types" }, { value: "OPEX", label: "OpEx only" }, { value: "CAPEX", label: "CapEx only" }]} />
+        <Button size="sm" className="ml-auto" onClick={openAdd}><Plus aria-hidden="true" /> Add expense</Button>
       </div>
-
-      {/* Add / Edit form */}
-      {(showForm || editing) && (
-        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 20 }}>
-          <div style={{ fontWeight: 700, fontSize: 15, color: "#1e293b", marginBottom: 16 }}>
-            {editing ? "Edit Expense" : "Add Expense"}
-          </div>
-          <ExpenseForm
-            initial={editing}
-            onSave={handleSave}
-            onCancel={() => { setShowForm(false); setEditing(null); }}
-            saving={saving}
-            error={formError}
-          />
-        </div>
-      )}
 
       <ErrorBanner message={error} onRetry={load} />
 
-      {/* Expense list */}
-      {loading ? (
-        <Spinner label="Loading expenses…" />
-      ) : expenses.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: 14 }}>
-          No expenses recorded for {monthLabel(month)}.
-          <br />
-          <button onClick={() => setShowForm(true)}
-            style={{ marginTop: 12, background: "#2563eb", color: "#fff", border: "none", borderRadius: 6, padding: "8px 18px", fontSize: 13, cursor: "pointer", fontWeight: 600 }}>
-            Add First Expense
-          </button>
-        </div>
-      ) : (
-        <>
-          {/* Total banner */}
-          <div style={{ background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: 8, padding: "12px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#92400e" }}>
-              {expenses.length} expense{expenses.length !== 1 ? "s" : ""} — {monthLabel(month)}
-            </span>
-            <span style={{ fontSize: 17, fontWeight: 800, color: "#92400e" }}>{fmt(total)}</span>
-          </div>
-
-          {/* Table */}
-          <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: "#f8fafc" }}>
-                  {["Date", "Category", "Description", "Payee", "Mode", "Fund", "Amount", ""].map((h) => (
-                    <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontWeight: 700, color: "#64748b", fontSize: 12, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {expenses.map((exp) => (
-                  <tr key={exp.id} style={{ borderBottom: "1px solid #f1f5f9" }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = "#f8fafc"}
-                    onMouseLeave={(e) => e.currentTarget.style.background = ""}>
-                    <td style={{ padding: "10px 14px", whiteSpace: "nowrap", color: "#475569" }}>{fmtDate(exp.date)}</td>
-                    <td style={{ padding: "10px 14px" }}>
-                      <span style={{ fontWeight: 600, color: "#1e293b" }}>{catLabel(exp.category)}</span>
-                      {exp.subcategory && <div style={{ fontSize: 11, color: "#94a3b8" }}>{exp.subcategory}</div>}
-                      {exp.expense_type === "CAPEX" && (
-                        <span style={{ fontSize: 10, background: "#fef3c7", color: "#92400e", borderRadius: 3, padding: "1px 5px", fontWeight: 700 }}>CapEx</span>
-                      )}
-                    </td>
-                    <td style={{ padding: "10px 14px", maxWidth: 220 }}>
-                      <div style={{ color: "#334155" }}>{exp.description}</div>
-                      {exp.reference_no && <div style={{ fontSize: 11, color: "#94a3b8" }}>Ref: {exp.reference_no}</div>}
-                      {exp.notes && <div style={{ fontSize: 11, color: "#94a3b8", fontStyle: "italic" }}>{exp.notes}</div>}
-                    </td>
-                    <td style={{ padding: "10px 14px", color: "#475569" }}>{exp.payee_name || "—"}</td>
-                    <td style={{ padding: "10px 14px", color: "#64748b", whiteSpace: "nowrap" }}>
-                      {PAYMENT_MODES.find((m) => m.key === exp.payment_mode)?.label?.split(" ")[0] || exp.payment_mode}
-                    </td>
-                    <td style={{ padding: "10px 14px" }}>
-                      <span style={{
-                        fontSize: 11, fontWeight: 600, borderRadius: 4, padding: "2px 7px",
-                        background: exp.fund_source === "SINKING_FUND" ? "#fef3c7" : exp.fund_source === "CORPUS_FUND" ? "#ede9fe" : "#f0fdf4",
-                        color:      exp.fund_source === "SINKING_FUND" ? "#92400e" : exp.fund_source === "CORPUS_FUND" ? "#6d28d9"  : "#166534",
-                      }}>
-                        {exp.fund_source === "MAINTENANCE_FUND" ? "Maint." : exp.fund_source === "SINKING_FUND" ? "Sinking" : exp.fund_source === "CORPUS_FUND" ? "Corpus" : "Other"}
-                      </span>
-                    </td>
-                    <td style={{ padding: "10px 14px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>{fmt(exp.amount)}</td>
-                    <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>
-                      <button onClick={() => { setEditing({ ...exp, date: exp.date?.slice(0, 10) }); setFormError(""); }}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: "#2563eb", fontSize: 12, fontWeight: 600, marginRight: 8 }}>
-                        Edit
-                      </button>
-                      <button onClick={() => handleDelete(exp)}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2626", fontSize: 12, fontWeight: 600 }}>
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+      {expenses.length > 0 && !loading && (
+        <LedgerTotal count={expenses.length} noun={expenses.length === 1 ? "expense" : "expenses"} month={month} total={total} />
       )}
+
+      <Card className="gap-0 overflow-hidden py-0">
+        {loading && expenses.length === 0 ? (
+          <TableSkeleton />
+        ) : expenses.length === 0 ? (
+          <EmptyState
+            icon={ReceiptText}
+            title={`No expenses for ${monthLabel(month)}`}
+            action={<Button onClick={openAdd}><Plus aria-hidden="true" /> Add the first expense</Button>}
+          >
+            {catFilter || typeFilter ? "Nothing matches these filters." : "Record salaries, bills and repairs as they're paid."}
+          </EmptyState>
+        ) : (
+          <div className={cn("overflow-x-auto transition-opacity", loading && "opacity-60")}>
+            <Table className="min-w-[52rem]">
+              <TableHeader>
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableHead className={cn(head, "pl-6")}>Date</TableHead>
+                  <TableHead className={head}>Category</TableHead>
+                  <TableHead className={head}>Description</TableHead>
+                  <TableHead className={head}>Payee</TableHead>
+                  <TableHead className={head}>Mode</TableHead>
+                  <TableHead className={head}>Fund</TableHead>
+                  <TableHead className={cn(head, "text-right")}>Amount</TableHead>
+                  <TableHead className="w-12 pr-4"><span className="sr-only">Actions</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {expenses.map((exp) => (
+                  <TableRow key={exp.id} className="align-top">
+                    <TableCell className="py-3 pl-6 text-foreground/80 tabular-nums">{fmtDate(exp.date)}</TableCell>
+                    <TableCell className="py-3 whitespace-normal">
+                      <p className="font-medium text-foreground">{catLabel(exp.category)}</p>
+                      {exp.subcategory && <p className="text-xs text-muted-foreground">{exp.subcategory}</p>}
+                      {exp.expense_type === "CAPEX" && (
+                        <span className="mt-1 inline-flex rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">CapEx</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-64 py-3 whitespace-normal">
+                      <p className="text-foreground/90">{exp.description}</p>
+                      {exp.reference_no && <p className="text-xs text-muted-foreground">Ref: {exp.reference_no}</p>}
+                      {exp.notes && <p className="text-xs text-muted-foreground italic">{exp.notes}</p>}
+                    </TableCell>
+                    <TableCell className="py-3 text-foreground/80">{exp.payee_name || "—"}</TableCell>
+                    <TableCell className="py-3 text-muted-foreground">{modeShort(exp.payment_mode)}</TableCell>
+                    <TableCell className="py-3"><FundPill fund={exp.fund_source} /></TableCell>
+                    <TableCell className="py-3 text-right font-semibold text-foreground tabular-nums">{fmt(exp.amount)}</TableCell>
+                    <TableCell className="py-2 pr-4 text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Actions for ${exp.description}`}>
+                            <MoreHorizontal />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-36">
+                          <DropdownMenuItem onSelect={() => openEdit(exp)}><Pencil /> Edit</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onSelect={() => handleDelete(exp)}><Trash2 /> Delete</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+
+      <ExpenseDialog open={formOpen} initial={editing} onOpenChange={setFormOpen} onSave={handleSave} saving={saving} error={formError} />
+      {confirmDialog}
     </div>
   );
 }
 
-// ── TAB: Other Income ─────────────────────────────────────────────────────────
+// ── Tab: Other income ───────────────────────────────────────────────────────
 
 function OtherIncomeTab() {
-  const [month,     setMonth]     = useState(currentMonth());
-  const [incomeList, setIncomeList] = useState([]);
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState("");
-  const [showForm,  setShowForm]  = useState(false);
-  const [saving,    setSaving]    = useState(false);
-  const [formError, setFormError] = useState("");
+  const [month,      setMonth]      = React.useState(currentMonth());
+  const [incomeList, setIncomeList] = React.useState([]);
+  const [loading,    setLoading]    = React.useState(true);
+  const [error,      setError]      = React.useState("");
+  const [formOpen,   setFormOpen]   = React.useState(false);
+  const [saving,     setSaving]     = React.useState(false);
+  const [formError,  setFormError]  = React.useState("");
+  const [confirm, confirmDialog] = useConfirm();
 
-  const load = useCallback(() => {
+  const load = React.useCallback(() => {
     setLoading(true);
     api.secretary.otherIncome.list({ month })
-      .then((d) => setIncomeList(d.income || []))
+      .then((d) => { setIncomeList(d.income || []); setError(""); })
       .catch((err) => setError(getErrMsg(err)))
       .finally(() => setLoading(false));
   }, [month]);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
   const total = incomeList.reduce((s, i) => s + Number(i.amount), 0);
 
@@ -717,7 +720,7 @@ function OtherIncomeTab() {
     setFormError("");
     try {
       await api.secretary.otherIncome.create(form);
-      setShowForm(false);
+      setFormOpen(false);
       load();
     } catch (err) {
       setFormError(getErrMsg(err));
@@ -727,7 +730,13 @@ function OtherIncomeTab() {
   }
 
   async function handleDelete(item) {
-    if (!window.confirm(`Delete "${item.description}" (${fmt(item.amount)})?`)) return;
+    const ok = await confirm({
+      title: "Delete this income entry?",
+      description: `“${item.description}” (${fmt(item.amount)}) will be removed.`,
+      confirmText: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.secretary.otherIncome.delete(item.id);
       load();
@@ -736,87 +745,92 @@ function OtherIncomeTab() {
     }
   }
 
+  const head = "text-xs font-medium text-muted-foreground";
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8, padding: "12px 16px", fontSize: 13, color: "#166534" }}>
-        <strong>What goes here:</strong> Income beyond monthly maintenance dues — parking fees, hall bookings, NOC/transfer charges, penalty interest, FD interest, advertisement income etc.
-        Maintenance dues collected are auto-pulled from the dues system and appear in the I&amp;E summary.
+    <div className="grid gap-4">
+      <div className="flex gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+        <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden="true" />
+        <p>
+          Income beyond monthly maintenance dues: parking fees, hall bookings, NOC / transfer charges, penalty
+          interest, FD interest, advertising. Maintenance dues collected are pulled in from the dues system and
+          appear in the I&amp;E overview.
+        </p>
       </div>
 
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <MonthPicker value={month} onChange={setMonth} />
-        <div style={{ marginLeft: "auto" }}>
-          <PrimaryButton text="+ Add Income Entry" onClick={() => { setShowForm(true); setFormError(""); }} />
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <MonthPicker value={month} onChange={setMonth} className="h-8" />
+        <Button size="sm" className="ml-auto" onClick={() => { setFormError(""); setFormOpen(true); }}>
+          <Plus aria-hidden="true" /> Add income entry
+        </Button>
       </div>
-
-      {showForm && (
-        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 20 }}>
-          <div style={{ fontWeight: 700, fontSize: 15, color: "#1e293b", marginBottom: 16 }}>Add Other Income</div>
-          <IncomeForm onSave={handleSave} onCancel={() => setShowForm(false)} saving={saving} error={formError} />
-        </div>
-      )}
 
       <ErrorBanner message={error} onRetry={load} />
 
-      {loading ? (
-        <Spinner label="Loading…" />
-      ) : incomeList.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: 14 }}>
-          No other income recorded for {monthLabel(month)}.
-        </div>
-      ) : (
-        <>
-          <div style={{ background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8, padding: "12px 18px", display: "flex", justifyContent: "space-between" }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: "#166534" }}>{incomeList.length} entr{incomeList.length !== 1 ? "ies" : "y"} — {monthLabel(month)}</span>
-            <span style={{ fontSize: 17, fontWeight: 800, color: "#16a34a" }}>{fmt(total)}</span>
-          </div>
-
-          <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: "#f8fafc" }}>
-                  {["Date", "Category", "Description", "From", "Mode", "Ref No.", "Amount", ""].map((h) => (
-                    <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontWeight: 700, color: "#64748b", fontSize: 12, borderBottom: "1px solid #e2e8f0" }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {incomeList.map((item) => (
-                  <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                    <td style={{ padding: "10px 14px", color: "#475569", whiteSpace: "nowrap" }}>{fmtDate(item.date)}</td>
-                    <td style={{ padding: "10px 14px", fontWeight: 600, color: "#1e293b" }}>{incCatLabel(item.category)}</td>
-                    <td style={{ padding: "10px 14px", color: "#334155" }}>{item.description}</td>
-                    <td style={{ padding: "10px 14px", color: "#475569" }}>{item.payer_name || "—"}</td>
-                    <td style={{ padding: "10px 14px", color: "#64748b" }}>{PAYMENT_MODES.find((m) => m.key === item.payment_mode)?.label?.split(" ")[0] || item.payment_mode}</td>
-                    <td style={{ padding: "10px 14px", color: "#94a3b8", fontSize: 12 }}>{item.reference_no || "—"}</td>
-                    <td style={{ padding: "10px 14px", fontWeight: 700, color: "#16a34a", whiteSpace: "nowrap" }}>{fmt(item.amount)}</td>
-                    <td style={{ padding: "10px 14px" }}>
-                      <button onClick={() => handleDelete(item)}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2626", fontSize: 12, fontWeight: 600 }}>
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+      {incomeList.length > 0 && !loading && (
+        <LedgerTotal count={incomeList.length} noun={incomeList.length === 1 ? "entry" : "entries"} month={month} total={total} tone="income" />
       )}
+
+      <Card className="gap-0 overflow-hidden py-0">
+        {loading && incomeList.length === 0 ? (
+          <TableSkeleton rows={3} />
+        ) : incomeList.length === 0 ? (
+          <EmptyState icon={HandCoins} title={`No other income for ${monthLabel(month)}`} />
+        ) : (
+          <div className={cn("overflow-x-auto transition-opacity", loading && "opacity-60")}>
+            <Table className="min-w-[48rem]">
+              <TableHeader>
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableHead className={cn(head, "pl-6")}>Date</TableHead>
+                  <TableHead className={head}>Category</TableHead>
+                  <TableHead className={head}>Description</TableHead>
+                  <TableHead className={head}>From</TableHead>
+                  <TableHead className={head}>Mode</TableHead>
+                  <TableHead className={head}>Ref no.</TableHead>
+                  <TableHead className={cn(head, "text-right")}>Amount</TableHead>
+                  <TableHead className="w-12 pr-4"><span className="sr-only">Delete</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {incomeList.map((item) => (
+                  <TableRow key={item.id} className="align-top">
+                    <TableCell className="py-3 pl-6 text-foreground/80 tabular-nums">{fmtDate(item.date)}</TableCell>
+                    <TableCell className="py-3 font-medium whitespace-normal text-foreground">{incCatLabel(item.category)}</TableCell>
+                    <TableCell className="max-w-64 py-3 whitespace-normal text-foreground/90">{item.description}</TableCell>
+                    <TableCell className="py-3 text-foreground/80">{item.payer_name || "—"}</TableCell>
+                    <TableCell className="py-3 text-muted-foreground">{modeShort(item.payment_mode)}</TableCell>
+                    <TableCell className="py-3 text-xs text-muted-foreground">{item.reference_no || "—"}</TableCell>
+                    <TableCell className="py-3 text-right font-semibold text-emerald-700 tabular-nums">{fmt(item.amount)}</TableCell>
+                    <TableCell className="py-2 pr-4 text-right">
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => handleDelete(item)} aria-label={`Delete ${item.description}`}>
+                        <Trash2 />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+
+      <IncomeDialog open={formOpen} onOpenChange={setFormOpen} onSave={handleSave} saving={saving} error={formError} />
+      {confirmDialog}
     </div>
   );
 }
 
-// ── TAB: Annual Report ────────────────────────────────────────────────────────
+// ── Tab: Annual report ──────────────────────────────────────────────────────
 
 function AnnualReportTab() {
-  const [year,    setYear]    = useState(currentYear());
-  const [data,    setData]    = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState("");
+  const curYear = new Date().getFullYear();
+  const [year,    setYear]    = React.useState(String(curYear));
+  const [data,    setData]    = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error,   setError]   = React.useState("");
 
-  const load = useCallback(() => {
+  const load = React.useCallback(() => {
     setLoading(true);
     setError("");
     api.secretary.expenses.annual(year)
@@ -825,31 +839,26 @@ function AnnualReportTab() {
       .finally(() => setLoading(false));
   }, [year]);
 
-  useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); }, [load]);
 
-  const years = [];
-  const curYear = new Date().getFullYear();
-  for (let y = curYear; y >= curYear - 4; y--) years.push(String(y));
+  const yearOptions = Array.from({ length: 5 }, (_, i) => ({ value: String(curYear - i), label: String(curYear - i) }));
+  const months = data?.months || [];
 
   function downloadCSV() {
     if (!data) return;
-    const header = ["Month","Maintenance Collected","Other Income","Total Income","Total Expenses","Net Surplus/Deficit"];
-    const rows   = data.months.map((m) => [
+    const header = ["Month", "Maintenance Collected", "Other Income", "Total Income", "Total Expenses", "Net Surplus/Deficit"];
+    const rows   = months.map((m) => [
       monthLabel(m.month),
       m.maintenance, m.other_income,
       m.maintenance + m.other_income,
       m.expenses,
       m.surplus,
     ]);
-    const totals = rows.reduce(
-      (acc, r) => [acc[0], acc[1]+Number(r[1]), acc[2]+Number(r[2]), acc[3]+Number(r[3]), acc[4]+Number(r[4]), acc[5]+Number(r[5])],
+    const totalsRow = rows.reduce(
+      (acc, r) => [acc[0], acc[1] + Number(r[1]), acc[2] + Number(r[2]), acc[3] + Number(r[3]), acc[4] + Number(r[4]), acc[5] + Number(r[5])],
       ["TOTAL", 0, 0, 0, 0, 0],
     );
-
-    const csv = [header, ...rows, totals]
-      .map((r) => r.map((v) => `"${v}"`).join(","))
-      .join("\n");
-
+    const csv = [header, ...rows, totalsRow].map((r) => r.map((v) => `"${v}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement("a");
@@ -859,132 +868,126 @@ function AnnualReportTab() {
     URL.revokeObjectURL(url);
   }
 
-  const totals = data?.months.reduce(
+  const totals = months.reduce(
     (acc, m) => ({
-      maintenance: acc.maintenance + m.maintenance,
+      maintenance:  acc.maintenance + m.maintenance,
       other_income: acc.other_income + m.other_income,
       expenses:     acc.expenses + m.expenses,
       surplus:      acc.surplus + m.surplus,
     }),
     { maintenance: 0, other_income: 0, expenses: 0, surplus: 0 },
   );
+  const bracket = (n) => (n >= 0 ? fmt(n) : `(${fmt(Math.abs(n))})`);
+  const head = "text-xs font-medium text-muted-foreground";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Text styles={{ root: { fontWeight: 600, fontSize: 14, color: "#475569" } }}>Annual I&amp;E Statement —</Text>
-        <select value={year} onChange={(e) => setYear(e.target.value)}
-          style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13, fontFamily: "inherit" }}>
-          {years.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
-
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <SimpleSelect value={year} onValueChange={setYear} options={yearOptions} size="sm" className="w-28" aria-label="Year" />
+        <span className="text-xs text-muted-foreground">Annual I&amp;E statement</span>
         {data && (
-          <button onClick={downloadCSV}
-            style={{ marginLeft: "auto", background: "#16a34a", color: "#fff", border: "none", borderRadius: 6, padding: "7px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-            ⬇ Download CSV
-          </button>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={downloadCSV}>
+            <Download aria-hidden="true" /> Download CSV
+          </Button>
         )}
       </div>
 
       <ErrorBanner message={error} onRetry={load} />
 
-      {loading ? (
-        <Spinner label="Loading annual report…" />
+      {loading && !data ? (
+        <div className="grid gap-4">
+          <div className="grid grid-cols-2 gap-3 @4xl/page:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div>
+          <Skeleton className="h-96 rounded-xl" />
+        </div>
       ) : data && (
-        <>
-          {/* Annual totals */}
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-            <SummaryCard label="Total Income"       value={fmt(totals.maintenance + totals.other_income)} color="#16a34a" />
-            <SummaryCard label="Maintenance Dues"   value={fmt(totals.maintenance)} color="#2563eb" sub="Collected (status=PAID)" />
-            <SummaryCard label="Other Income"       value={fmt(totals.other_income)} color="#0891b2" />
-            <SummaryCard label="Total Expenditure"  value={fmt(totals.expenses)} color="#dc2626" />
-            <SummaryCard
-              label={totals.surplus >= 0 ? "Net Surplus" : "Net Deficit"}
-              value={fmt(Math.abs(totals.surplus))}
-              color={totals.surplus >= 0 ? "#16a34a" : "#dc2626"}
-              highlight
-            />
+        <div className={cn("grid gap-4 transition-opacity", loading && "opacity-60")}>
+          <div className="grid grid-cols-2 gap-3 @4xl/page:grid-cols-5">
+            <SummaryTile label="Total income"      value={fmt(totals.maintenance + totals.other_income)} tone="emerald" />
+            <SummaryTile label="Maintenance dues"  value={fmt(totals.maintenance)} tone="navy" sub="Collected (paid dues)" />
+            <SummaryTile label="Other income"      value={fmt(totals.other_income)} tone="sky" />
+            <SummaryTile label="Total expenditure" value={fmt(totals.expenses)} tone="rose" />
+            <SummaryTile label={totals.surplus >= 0 ? "Net surplus" : "Net deficit"} value={fmt(Math.abs(totals.surplus))} highlight />
           </div>
 
-          {/* Month-by-month table */}
-          <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: "#f8fafc" }}>
-                  {["Month","Maint. Dues","Other Income","Total Income","Expenditure","Surplus / (Deficit)"].map((h) => (
-                    <th key={h} style={{ padding: "10px 16px", textAlign: h === "Month" ? "left" : "right", fontWeight: 700, color: "#64748b", fontSize: 12, borderBottom: "1px solid #e2e8f0" }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.months.map((m) => {
-                  const income  = m.maintenance + m.other_income;
-                  const surplus = m.surplus;
-                  const hasActivity = income > 0 || m.expenses > 0;
-                  return (
-                    <tr key={m.month} style={{ borderBottom: "1px solid #f1f5f9", opacity: hasActivity ? 1 : 0.45 }}>
-                      <td style={{ padding: "10px 16px", fontWeight: 600, color: "#1e293b" }}>{monthLabel(m.month)}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", color: "#475569" }}>{m.maintenance > 0 ? fmt(m.maintenance) : "—"}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", color: "#0891b2" }}>{m.other_income > 0 ? fmt(m.other_income) : "—"}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontWeight: 700, color: "#16a34a" }}>{income > 0 ? fmt(income) : "—"}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", color: "#dc2626" }}>{m.expenses > 0 ? fmt(m.expenses) : "—"}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontWeight: 700, color: surplus >= 0 ? "#16a34a" : "#dc2626" }}>
-                        {hasActivity ? (surplus >= 0 ? fmt(surplus) : `(${fmt(Math.abs(surplus))})`) : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr style={{ background: "#f8fafc", borderTop: "2px solid #e2e8f0" }}>
-                  <td style={{ padding: "12px 16px", fontWeight: 800, fontSize: 13, color: "#1e293b" }}>TOTAL {year}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 800, color: "#1e293b" }}>{fmt(totals.maintenance)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 800, color: "#0891b2" }}>{fmt(totals.other_income)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 800, color: "#16a34a" }}>{fmt(totals.maintenance + totals.other_income)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 800, color: "#dc2626" }}>{fmt(totals.expenses)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 800, color: totals.surplus >= 0 ? "#16a34a" : "#dc2626" }}>
-                    {totals.surplus >= 0 ? fmt(totals.surplus) : `(${fmt(Math.abs(totals.surplus))})`}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <Card className="gap-0 overflow-hidden py-0">
+            <div className="overflow-x-auto">
+              <Table className="min-w-[44rem]">
+                <TableHeader>
+                  <TableRow className="bg-muted/50 hover:bg-muted/50">
+                    <TableHead className={cn(head, "pl-6")}>Month</TableHead>
+                    <TableHead className={cn(head, "text-right")}>Maint. dues</TableHead>
+                    <TableHead className={cn(head, "text-right")}>Other income</TableHead>
+                    <TableHead className={cn(head, "text-right")}>Total income</TableHead>
+                    <TableHead className={cn(head, "text-right")}>Expenditure</TableHead>
+                    <TableHead className={cn(head, "pr-6 text-right")}>Surplus / (deficit)</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="tabular-nums">
+                  {months.map((m) => {
+                    const income = m.maintenance + m.other_income;
+                    const active = income > 0 || m.expenses > 0;
+                    return (
+                      <TableRow key={m.month} className={cn(!active && "text-muted-foreground/70")}>
+                        <TableCell className="pl-6 font-medium text-foreground">{monthLabel(m.month)}</TableCell>
+                        <TableCell className="text-right">{m.maintenance > 0 ? fmt(m.maintenance) : "—"}</TableCell>
+                        <TableCell className="text-right text-sky-700">{m.other_income > 0 ? fmt(m.other_income) : "—"}</TableCell>
+                        <TableCell className="text-right font-semibold text-emerald-700">{income > 0 ? fmt(income) : "—"}</TableCell>
+                        <TableCell className="text-right text-rose-700">{m.expenses > 0 ? fmt(m.expenses) : "—"}</TableCell>
+                        <TableCell className={cn("pr-6 text-right font-semibold", m.surplus >= 0 ? "text-emerald-700" : "text-rose-700")}>
+                          {active ? bracket(m.surplus) : "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+                <TableFooter className="tabular-nums">
+                  <TableRow className="font-semibold">
+                    <TableCell className="pl-6">Total {year}</TableCell>
+                    <TableCell className="text-right">{fmt(totals.maintenance)}</TableCell>
+                    <TableCell className="text-right text-sky-700">{fmt(totals.other_income)}</TableCell>
+                    <TableCell className="text-right text-emerald-700">{fmt(totals.maintenance + totals.other_income)}</TableCell>
+                    <TableCell className="text-right text-rose-700">{fmt(totals.expenses)}</TableCell>
+                    <TableCell className={cn("pr-6 text-right", totals.surplus >= 0 ? "text-emerald-700" : "text-rose-700")}>{bracket(totals.surplus)}</TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
+          </Card>
 
-          <div style={{ fontSize: 12, color: "#94a3b8" }}>
-            * Figures in brackets indicate deficit. This I&amp;E statement is for internal management purposes.
-            For statutory audit, please share this along with supporting vouchers and bank statements with your chartered accountant.
-          </div>
-        </>
+          <p className="text-xs text-muted-foreground">
+            Figures in brackets are a deficit. This statement is for internal management. For the statutory audit,
+            share it with your chartered accountant along with supporting vouchers and bank statements.
+          </p>
+        </div>
       )}
     </div>
   );
 }
 
-// ── Main Page ─────────────────────────────────────────────────────────────────
-
-const TABS = [
-  { key: "overview",  label: "📊 I&E Overview" },
-  { key: "expenses",  label: "📋 Expense Ledger" },
-  { key: "income",    label: "💰 Other Income" },
-  { key: "annual",    label: "📅 Annual Report" },
-];
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function SecretaryExpenses() {
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = React.useState("overview");
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: 900 }}>
-      <PageHeader
-        title="Society Finance"
-        subtitle="Expense ledger, other income, and I&E statement"
-      />
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <PageHeader title="Finances" description="Expense ledger, other income and the Income & Expenditure statement." />
 
-      <TabBar tabs={TABS} active={tab} onChange={setTab} />
+      <Tabs value={tab} onValueChange={setTab} className="gap-5">
+        <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <TabsList>
+            <TabsTrigger value="overview" className="px-3"><ChartPie aria-hidden="true" /> I&amp;E overview</TabsTrigger>
+            <TabsTrigger value="expenses" className="px-3"><ReceiptText aria-hidden="true" /> Expense ledger</TabsTrigger>
+            <TabsTrigger value="income" className="px-3"><HandCoins aria-hidden="true" /> Other income</TabsTrigger>
+            <TabsTrigger value="annual" className="px-3"><CalendarRange aria-hidden="true" /> Annual report</TabsTrigger>
+          </TabsList>
+        </div>
 
-      {tab === "overview" && <OverviewTab />}
-      {tab === "expenses" && <ExpensesTab />}
-      {tab === "income"   && <OtherIncomeTab />}
-      {tab === "annual"   && <AnnualReportTab />}
+        <TabsContent value="overview">{tab === "overview" && <OverviewTab />}</TabsContent>
+        <TabsContent value="expenses">{tab === "expenses" && <ExpensesTab />}</TabsContent>
+        <TabsContent value="income">{tab === "income" && <OtherIncomeTab />}</TabsContent>
+        <TabsContent value="annual">{tab === "annual" && <AnnualReportTab />}</TabsContent>
+      </Tabs>
     </div>
   );
 }

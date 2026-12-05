@@ -1,23 +1,50 @@
-import React, { useEffect, useState } from "react";
-import { Spinner, Icon } from "@fluentui/react";
-import { api } from "../../services/api.js";
-import { fmtINR2 } from "./MaintenanceShared.jsx";
-import { formatMonth } from "../../utils/formatDate.js";
+/**
+ * AccountTallyTab.jsx: billed vs collected vs spent, month by month, for a year.
+ */
 
-function fmtSurplus(val) {
-  const n = Number(val);
-  if (n > 0) return <span style={{ color: "#16a34a" }}>+₹{Math.abs(n).toLocaleString("en-IN")}</span>;
-  if (n < 0) return <span style={{ color: "#dc2626" }}>-₹{Math.abs(n).toLocaleString("en-IN")}</span>;
-  return <span style={{ color: "#64748b" }}>₹0</span>;
+import * as React from "react";
+import { FileDown, LoaderCircle, TableProperties } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { SimpleSelect } from "@/components/blocks/SimpleSelect";
+import { api } from "@/services/api";
+import { formatMonth } from "@/utils/formatDate";
+
+const inr = (n) => `₹${Math.abs(Number(n || 0)).toLocaleString("en-IN")}`;
+
+function Surplus({ value }) {
+  const n = Number(value);
+  if (n > 0) return <span className="text-emerald-700">+{inr(n)}</span>;
+  if (n < 0) return <span className="text-rose-700">−{inr(n)}</span>;
+  return <span className="text-muted-foreground">₹0</span>;
+}
+
+function ClosurePill({ closed }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+        closed ? "bg-slate-100 text-slate-700 ring-slate-500/20" : "bg-amber-50 text-amber-700 ring-amber-600/20",
+      )}
+    >
+      <span className={cn("size-1.5 rounded-full", closed ? "bg-slate-500" : "bg-amber-500")} aria-hidden="true" />
+      {closed ? "Closed" : "Open"}
+    </span>
+  );
 }
 
 export function AccountTallyTab({ showToast }) {
-  const [year,        setYear]        = useState(String(new Date().getFullYear()));
-  const [tally,       setTally]       = useState([]);
-  const [loading,     setLoading]     = useState(true);
-  const [downloading, setDownloading] = useState(null);
+  const thisYear = new Date().getFullYear();
+  const [year,        setYear]        = React.useState(String(thisYear));
+  const [tally,       setTally]       = React.useState([]);
+  const [loading,     setLoading]     = React.useState(true);
+  const [downloading, setDownloading] = React.useState(null);
 
-  useEffect(() => {
+  React.useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
@@ -53,75 +80,79 @@ export function AccountTallyTab({ showToast }) {
     return acc;
   }, { billed: 0, collected: 0, expenses: 0, surplus: 0 });
 
+  const yearOptions = [0, 1, 2].map((o) => ({ value: String(thisYear - o), label: String(thisYear - o) }));
+  const th = "py-2.5 text-xs font-medium text-muted-foreground";
+
   return (
-    <div className="maint-tally">
-      <div className="maint-controls" style={{ marginBottom: 16 }}>
-        <div className="maint-filter-row">
-          <span className="maint-filter-label">Year:</span>
-          <select className="maint-filter-select" value={year} onChange={(e) => setYear(e.target.value)}>
-            {[0, 1, 2].map((offset) => {
-              const y = String(new Date().getFullYear() - offset);
-              return <option key={y} value={y}>{y}</option>;
-            })}
-          </select>
-        </div>
+    <div className="grid gap-4">
+      <div>
+        <SimpleSelect value={year} onValueChange={setYear} options={yearOptions} size="sm" aria-label="Year" className="w-32" />
       </div>
 
-      {loading ? (
-        <div className="sec-spinner-center"><Spinner label="Loading tally…" /></div>
-      ) : tally.length === 0 ? (
-        <div className="maint-empty">No dues data found for {year}. Generate dues first.</div>
-      ) : (
-        <div className="maint-card">
-          <table className="maint-table maint-tally-table">
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th style={{ textAlign: "right" }}>Billed</th>
-                <th style={{ textAlign: "right" }}>Collected</th>
-                <th style={{ textAlign: "right" }}>Expenses</th>
-                <th style={{ textAlign: "right" }}>Surplus / Deficit</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {tally.map((row) => (
-                <tr key={row.month}>
-                  <td style={{ fontWeight: 600 }}>{formatMonth(row.month)}</td>
-                  <td style={{ textAlign: "right" }}>₹{Number(row.total_billed).toLocaleString("en-IN")}</td>
-                  <td style={{ textAlign: "right", color: "#16a34a" }}>₹{Number(row.total_collected).toLocaleString("en-IN")}</td>
-                  <td style={{ textAlign: "right", color: "#7c3aed" }}>₹{Number(row.total_expenses).toLocaleString("en-IN")}</td>
-                  <td style={{ textAlign: "right" }}>{fmtSurplus(row.surplus_deficit)}</td>
-                  <td>
-                    <span className={`maint-badge ${row.status === "CLOSED" ? "maint-badge--closed" : "maint-badge--PENDING"}`}>
-                      {row.status === "CLOSED" ? "Closed" : "Open"}
-                    </span>
-                  </td>
-                  <td>
-                    {row.status === "CLOSED" && (
-                      <button className="maint-btn-pdf" onClick={() => downloadClosure(row.month)}
-                        disabled={downloading === row.month} title="Download closure PDF">
-                        {downloading === row.month ? "…" : <Icon iconName="PDF" />}
-                      </button>
-                    )}
-                  </td>
+      <Card className="gap-0 overflow-hidden py-0">
+        {loading ? (
+          <div className="divide-y">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="flex justify-between px-6 py-3.5"><Skeleton className="h-4 w-28" /><Skeleton className="h-4 w-64" /></div>
+            ))}
+          </div>
+        ) : tally.length === 0 ? (
+          <EmptyState icon={TableProperties} title={`No dues for ${year}`}>Generate dues first and the tally fills in month by month.</EmptyState>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-sm">
+              <thead>
+                <tr className="bg-muted/50 text-left">
+                  <th className={cn(th, "pl-6")}>Month</th>
+                  <th className={cn(th, "text-right")}>Billed</th>
+                  <th className={cn(th, "text-right")}>Collected</th>
+                  <th className={cn(th, "text-right")}>Expenses</th>
+                  <th className={cn(th, "text-right")}>Surplus / deficit</th>
+                  <th className={cn(th, "pl-6")}>Status</th>
+                  <th className={cn(th, "pr-4")}><span className="sr-only">Closure PDF</span></th>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr style={{ fontWeight: 700, background: "#f1f5f9" }}>
-                <td>Year Total ({year})</td>
-                <td style={{ textAlign: "right" }}>₹{totals.billed.toLocaleString("en-IN")}</td>
-                <td style={{ textAlign: "right", color: "#16a34a" }}>₹{totals.collected.toLocaleString("en-IN")}</td>
-                <td style={{ textAlign: "right", color: "#7c3aed" }}>₹{totals.expenses.toLocaleString("en-IN")}</td>
-                <td style={{ textAlign: "right" }}>{fmtSurplus(totals.surplus)}</td>
-                <td colSpan={2}></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody className="divide-y tabular-nums">
+                {tally.map((row) => (
+                  <tr key={row.month} className="hover:bg-muted/30">
+                    <td className="py-3 pl-6 font-medium text-foreground">{formatMonth(row.month)}</td>
+                    <td className="py-3 text-right">{inr(row.total_billed)}</td>
+                    <td className="py-3 text-right text-emerald-700">{inr(row.total_collected)}</td>
+                    <td className="py-3 text-right text-violet-700">{inr(row.total_expenses)}</td>
+                    <td className="py-3 text-right font-medium"><Surplus value={row.surplus_deficit} /></td>
+                    <td className="py-3 pl-6"><ClosurePill closed={row.status === "CLOSED"} /></td>
+                    <td className="py-3 pr-4 text-right">
+                      {row.status === "CLOSED" && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground"
+                          onClick={() => downloadClosure(row.month)}
+                          disabled={downloading === row.month}
+                          aria-label={`Download closure PDF for ${formatMonth(row.month)}`}
+                          title="Download closure PDF"
+                        >
+                          {downloading === row.month ? <LoaderCircle className="animate-spin" /> : <FileDown />}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="tabular-nums">
+                <tr className="border-t bg-muted/50 font-semibold">
+                  <td className="py-3 pl-6">Year total ({year})</td>
+                  <td className="py-3 text-right">{inr(totals.billed)}</td>
+                  <td className="py-3 text-right text-emerald-700">{inr(totals.collected)}</td>
+                  <td className="py-3 text-right text-violet-700">{inr(totals.expenses)}</td>
+                  <td className="py-3 text-right"><Surplus value={totals.surplus} /></td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

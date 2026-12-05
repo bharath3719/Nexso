@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "@fluentui/react";
-import { TOWER_GRADIENTS } from "../../styles/cssConstants.js";
+import { House, LocateFixed, Moon, RotateCcw, RotateCw, Sun, UserPlus, UserRound, ZoomIn, ZoomOut } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { TOWER_ACCENTS } from "@/components/onboarding/societyParts";
 import "../../styles/society3d.css";
+
 
 // ─── Society3DView ────────────────────────────────────────────────────────────
 // A drag-to-orbit 3D model of the society, built entirely from CSS 3D transforms
@@ -52,6 +56,11 @@ const MAX_ZOOM = 1.6;
 // frame, and at 0 the site is a line. It also stops well short of going under —
 // solids are built from five faces with no underside, so a view from below would
 // look straight up into hollow shells.
+//
+// rx is elevation above the ground, so the camera applies it as rotateX(-rx).
+// CSS y points down: a positive rotateX swings the front of the site up and
+// away, which puts the camera *under* the plot. The plot then hides the towers
+// and every backface-hidden roof vanishes.
 const RX_MIN = 10;
 const RX_MAX = 80;
 
@@ -122,7 +131,7 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
       const h = floors.length * FLOOR_H + PARAPET;
       const x = cursor + w / 2;
       cursor += w + TOWER_GAP;
-      const [accent, accent2] = TOWER_GRADIENTS[ti % TOWER_GRADIENTS.length];
+      const [accent, accent2] = TOWER_ACCENTS[ti % TOWER_ACCENTS.length];
       return { tower, ti, floors, w, h, x, accent, accent2 };
     });
     const totalW = Math.max(0, cursor - TOWER_GAP);
@@ -172,6 +181,41 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
 
   const stageH = clamp(layout.maxH * 1.3 + 210, 440, 780);
 
+  // ── Vertical framing ───────────────────────────────────────────────────────
+  // What the model's on-screen height is made of changes with the camera: near
+  // the horizon it is the towers rising off the ground, looking down it is the
+  // plot stretching towards the viewer. So the model's extremes are projected
+  // for the current angle and their midpoint is pinned to the middle of the
+  // stage. Orthographic approximation: the 2000px perspective moves the result
+  // by a few px, which framing does not need.
+  const frameY = useMemo(() => {
+    const a  = (rx * Math.PI) / 180;
+    const b  = (ry * Math.PI) / 180;
+    const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b);
+    let lo = Infinity, hi = -Infinity;
+    // rotateY(ry), then rotateX(-rx): screen y = y·cos(rx) + z'·sin(rx)
+    const add = (x, y, z) => {
+      const v = y * ca + (z * cb - x * sb) * sa;
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    };
+    const hw = layout.siteW / 2, hd = layout.siteD / 2;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(sx * hw, 0, sz * hd);
+        add(sx * hw, -WALL_H, sz * hd);
+      }
+    }
+    for (const p of layout.placed) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) add(p.x + (sx * p.w) / 2, -(PLINTH_H + p.h), (sz * DEPTH) / 2);
+      }
+    }
+    for (const t of layout.trees) add(t.x, -TREE_H * t.s, t.z);
+    add(0, -(PILLAR_H + ARCH_H), hd);
+    return -(lo + hi) / 2;
+  }, [rx, ry, layout]);
+
   // ── Fit the model to the container on mount / resize ───────────────────────
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -197,16 +241,23 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
     suppress.current = false;
     closeHoverNow();               // the card is anchored to a screen box the orbit is about to move
     drag.current = { x: e.clientX, y: e.clientY, rx, ry, moved: false };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
   const onPointerMove = (e) => {
     if (!drag.current) return;
     const dx = e.clientX - drag.current.x;
     const dy = e.clientY - drag.current.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) drag.current.moved = true;
+    if (!drag.current.moved) {
+      if (Math.abs(dx) + Math.abs(dy) <= 4) return;
+      drag.current.moved = true;
+      // Capture only once this is a drag. A captured pointer's click is
+      // retargeted to the stage, so capturing on pointerdown would swallow the
+      // click on every window.
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
     setRy(drag.current.ry + dx * 0.4);   // free spin — no azimuth limit
-    setRx(clamp(drag.current.rx - dy * 0.24, RX_MIN, RX_MAX));
+    // Drag down to look down on the site: the scene follows the pointer.
+    setRx(clamp(drag.current.rx + dy * 0.24, RX_MIN, RX_MAX));
   };
 
   const endDrag = () => {
@@ -263,56 +314,50 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
   if (towers.length === 0) return null;
 
   return (
-    <div className={`s3d-root${night ? " s3d-root--night" : ""}`}>
-      {/* ── Nameplate ───────────────────────────────────────────────────────── */}
-      {societyName && (
-        <div className="s3d-titlebar">
-          <Icon iconName="CityNext" styles={{ root: { fontSize: 15 } }} />
-          <span className="s3d-title">{societyName}</span>
-          <span className="s3d-title-meta">
-            {towers.length} tower{towers.length !== 1 ? "s" : ""} · {tally.total} home{tally.total !== 1 ? "s" : ""}
-          </span>
-        </div>
-      )}
-
+    <div className={cn("s3d-root overflow-hidden rounded-xl border bg-muted", night && "s3d-root--night")}>
       {/* ── Control bar ─────────────────────────────────────────────────────── */}
-      <div className="s3d-controls">
-        <div className="s3d-legend">
-          <span className="s3d-legend-item">
-            <i className="s3d-swatch s3d-swatch--lit" />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-2.5">
+        <div className="flex min-w-56 flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+            <i className="size-2.5 rounded-[3px] bg-linear-160 from-amber-200 to-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.65)]" aria-hidden="true" />
             {tally.lit} occupied
           </span>
-          <span className="s3d-legend-item">
-            <i className="s3d-swatch s3d-swatch--dark" />
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+            <i className="size-2.5 rounded-[3px] bg-linear-160 from-slate-300 to-slate-400" aria-hidden="true" />
             {tally.dark} vacant
           </span>
-          <span className="s3d-legend-hint">drag to orbit 360° · scroll to zoom · click a window to manage</span>
+          <span className="text-muted-foreground">
+            Drag to orbit · scroll to zoom · click a window to manage that home
+          </span>
         </div>
 
-        <div className="s3d-buttons">
-          <button className="s3d-btn" onClick={() => setRy((v) => v - 20)} title="Rotate left">
-            <Icon iconName="Rotate90CounterClockwise" styles={{ root: { fontSize: 13 } }} />
-          </button>
-          <button className="s3d-btn" onClick={() => setRy((v) => v + 20)} title="Rotate right">
-            <Icon iconName="Rotate90Clockwise" styles={{ root: { fontSize: 13 } }} />
-          </button>
-          <button className="s3d-btn" onClick={() => setZoom((z) => clamp(z - 0.15, MIN_ZOOM, MAX_ZOOM))} title="Zoom out">
-            <Icon iconName="Remove" styles={{ root: { fontSize: 13 } }} />
-          </button>
-          <button className="s3d-btn" onClick={() => setZoom((z) => clamp(z + 0.15, MIN_ZOOM, MAX_ZOOM))} title="Zoom in">
-            <Icon iconName="Add" styles={{ root: { fontSize: 13 } }} />
-          </button>
-          <button className="s3d-btn" onClick={reset} title="Reset camera">
-            <Icon iconName="Refresh" styles={{ root: { fontSize: 13 } }} />
-          </button>
-          <button
-            className={`s3d-btn s3d-btn--toggle${night ? " s3d-btn--on" : ""}`}
+        <div className="flex items-center gap-1.5">
+          <Button variant="outline" size="icon-sm" onClick={() => setRy((v) => v - 20)} title="Rotate left" aria-label="Rotate left">
+            <RotateCcw aria-hidden="true" />
+          </Button>
+          <Button variant="outline" size="icon-sm" onClick={() => setRy((v) => v + 20)} title="Rotate right" aria-label="Rotate right">
+            <RotateCw aria-hidden="true" />
+          </Button>
+          <Button variant="outline" size="icon-sm" onClick={() => setZoom((z) => clamp(z - 0.15, MIN_ZOOM, MAX_ZOOM))} title="Zoom out" aria-label="Zoom out">
+            <ZoomOut aria-hidden="true" />
+          </Button>
+          <Button variant="outline" size="icon-sm" onClick={() => setZoom((z) => clamp(z + 0.15, MIN_ZOOM, MAX_ZOOM))} title="Zoom in" aria-label="Zoom in">
+            <ZoomIn aria-hidden="true" />
+          </Button>
+          <Button variant="outline" size="icon-sm" onClick={reset} title="Reset camera" aria-label="Reset camera">
+            <LocateFixed aria-hidden="true" />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={night}
             onClick={() => setNight((n) => !n)}
-            title={night ? "Switch to day" : "Switch to night — lit windows are occupied homes"}
+            title={night ? "Switch to day" : "Switch to night: lit windows are occupied homes"}
+            className={cn(night && "border-brand-navy bg-brand-navy text-brand-yellow hover:bg-brand-navy/90 hover:text-brand-yellow")}
           >
-            <Icon iconName={night ? "ClearNight" : "Sunny"} styles={{ root: { fontSize: 13 } }} />
+            {night ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
             {night ? "Night" : "Day"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -329,7 +374,7 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
       >
         <div
           className="s3d-camera"
-          style={{ transform: `translateY(${stageH * 0.2}px) scale(${zoom * autoFit}) rotateX(${rx}deg) rotateY(${ry}deg)` }}
+          style={{ transform: `translateY(${frameY * zoom * autoFit}px) scale(${zoom * autoFit}) rotateX(${-rx}deg) rotateY(${ry}deg)` }}
         >
           {/* Ground haze, then the walled plot sitting a hair above it */}
           <div
@@ -464,6 +509,7 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
                                         + (isSel ? " s3d-window--selected" : "")
                                       }
                                       style={{ width: WIN_W }}
+                                      aria-label={`Unit ${unit.unit_number}, ${tower.name} floor ${floor.floor_number}: ${lit ? `${residents.length} resident${residents.length === 1 ? "" : "s"}` : "vacant"}`}
                                       onClick={() => handleWindowClick(tower, floor, unit, lit ? "manage" : "add")}
                                       onPointerEnter={(e) => {
                                         cancelHoverClose();
@@ -517,42 +563,43 @@ export function Society3DView({ towers, residentMap, onUnitClick, selectedUnitId
        };
         return (
           <div
-            className="s3d-tip"
+            className="fixed z-40 max-h-[268px] w-[248px] overflow-y-auto rounded-lg border border-white/10 bg-brand-navy p-3 text-white shadow-xl"
             style={{ left, top }}
             onPointerEnter={cancelHoverClose}
             onPointerLeave={() => scheduleHoverClose(0)}
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div className="s3d-tip-head">
-              <span className="s3d-tip-unit">{hover.unit.unit_number}</span>
-              <span className="s3d-tip-loc">{hover.tower.name} · Floor {hover.floor.floor_number}</span>
+            <div className="mb-2 flex items-center gap-2 border-b border-white/10 pb-2">
+              <span className="rounded-md bg-brand-yellow px-1.5 py-0.5 text-xs font-bold text-brand-navy tabular-nums">{hover.unit.unit_number}</span>
+              <span className="truncate text-xs text-white/60">{hover.tower.name} · Floor {hover.floor.floor_number}</span>
             </div>
             {vacant ? (
-              <div className="s3d-tip-vacant">
-                <Icon iconName="Home" styles={{ root: { fontSize: 11 } }} />
-                Vacant — no residents yet
-              </div>
+              <p className="flex items-center gap-1.5 text-xs text-white/75">
+                <House className="size-3.5" aria-hidden="true" />
+                Vacant. No residents yet.
+              </p>
             ) : (
-              hover.residents.map((res) => (
-                <div key={res.id} className="s3d-tip-resident">
-                  <div className="s3d-tip-name">{res.name}</div>
-                  <div className="s3d-tip-meta">
-                    {res.resident_type === "TENANT" ? "Tenant" : "Owner"}
-                    {res.bhk ? ` · ${res.bhk}` : ""}
-                    {res.phone ? ` · ${res.phone}` : ""}
-                  </div>
-                </div>
-              ))
+              <ul className="grid gap-2">
+                {hover.residents.map((res) => (
+                  <li key={res.id}>
+                    <p className="text-sm font-semibold">{res.name}</p>
+                    <p className="text-xs text-white/60">
+                      {res.resident_type === "TENANT" ? "Tenant" : "Owner"}
+                      {res.bhk ? ` · ${res.bhk}` : ""}
+                      {res.phone ? ` · ${res.phone}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             )}
-            <div className="s3d-tip-actions">
-              <button type="button" className="s3d-tip-btn" onClick={manage}>
-                <Icon
-                  iconName={vacant ? "AddFriend" : "ContactCard"}
-                  styles={{ root: { fontSize: 12 } }}
-                />
-                {vacant ? "Assign a resident" : "Manage this home"}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={manage}
+              className="mt-3 flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-brand-yellow text-xs font-semibold text-brand-navy transition-colors hover:bg-brand-yellow/90 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            >
+              {vacant ? <UserPlus className="size-3.5" aria-hidden="true" /> : <UserRound className="size-3.5" aria-hidden="true" />}
+              {vacant ? "Add a resident" : "Manage this home"}
+            </button>
           </div>
         );
       })()}

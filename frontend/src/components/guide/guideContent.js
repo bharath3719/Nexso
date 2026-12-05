@@ -20,10 +20,14 @@
  *   { type: "bullets", items: ["…"] }               bullet list
  *   { type: "note",    tone, title, text }          callout (info|tip|warn|danger|success)
  *   { type: "table",   head: [...], rows: [[...]] } comparison table
- *   { type: "chips",   items: [{ label, tone, d }] }status reference
+ *   { type: "chips",   items: [{ label, tone, d }] }status reference (amber|blue|violet|green|red|slate)
  *   { type: "faq",     items: [{ q, a }] }          question / answer
  *
- * Inline markup inside any text: **bold** and `code`.
+ * Inline markup inside any text: **bold**, *italic* (used for on-screen
+ * labels and messages) and `code`.
+ *
+ * A section's `icon` is a lucide-react icon name. Only the ones listed in
+ * SECTION_ICONS in GuideDrawer.jsx render; add a new one there first.
  */
 
 // ── Shared blocks ─────────────────────────────────────────────────────────────
@@ -40,12 +44,13 @@ const PORTAL_TABLE = {
   ],
 };
 
+// Tones match the ticket badges every portal shows (blocks/TicketStatusBadge.jsx).
 const TICKET_STATUS_CHIPS = {
   type: "chips",
   items: [
-    { label: "OPEN",        tone: "amber",  d: "Raised by a resident, nobody assigned yet" },
-    { label: "ASSIGNED",    tone: "blue",   d: "A vendor has been given the job but hasn't started" },
-    { label: "IN_PROGRESS", tone: "violet", d: "The vendor has started work" },
+    { label: "OPEN",        tone: "red",    d: "Raised by a resident, nobody assigned yet" },
+    { label: "ASSIGNED",    tone: "amber",  d: "A vendor has been given the job but hasn't started" },
+    { label: "IN_PROGRESS", tone: "blue",   d: "The vendor has started work" },
     { label: "RESOLVED",    tone: "green",  d: "The vendor says the job is done" },
     { label: "CLOSED",      tone: "slate",  d: "Signed off — the final state" },
   ],
@@ -62,7 +67,7 @@ const SECRETARY_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
@@ -101,7 +106,7 @@ const SECRETARY_GUIDE = {
     {
       id: "cycle",
       title: "The monthly cycle",
-      icon: "Sync",
+      icon: "CalendarSync",
       blocks: [
         {
           type: "p",
@@ -121,7 +126,7 @@ const SECRETARY_GUIDE = {
           type: "note",
           tone: "info",
           title: "Where all of this lives",
-          text: "**Maintenance** in the sidebar has three tabs: **Dues Collection** (the bills and their status), **Expense Sheet** (what you spent), and **Account Tally** (month-by-month history).",
+          text: "**Maintenance** in the sidebar has three tabs: **Dues collection** (the bills and their status), **Expense sheet** (what you spent), and **Account tally** (month-by-month history).",
         },
       ],
     },
@@ -193,7 +198,7 @@ const SECRETARY_GUIDE = {
     {
       id: "expense-sheet",
       title: "Step 1 — The expense sheet",
-      icon: "Documentation",
+      icon: "FileSpreadsheet",
       blocks: [
         { type: "where", path: ["Maintenance", "Expense Sheet tab"] },
         {
@@ -214,9 +219,9 @@ const SECRETARY_GUIDE = {
           items: [
             { t: "Pick the month", d: "Use the month picker at the top. The sheet belongs to that month alone." },
             { t: "Type the total society amount for each line", d: "Not the per-flat amount — the whole society's bill for that item. The Per Unit column fills in as you type." },
-            { t: "Add or remove lines", d: "Use **+ Add Item** for anything the default list doesn't cover. The default rows can be left at zero; rows you added can be deleted with the ✕." },
+            { t: "Add or remove lines", d: "Use **Add item** for anything the default list doesn't cover. The default rows can be left at zero; rows you added can be deleted with the ✕." },
             { t: "Check the summary", d: "The box at the bottom shows fixed per unit, variable per unit, and the total each flat will carry." },
-            { t: "Preview a real bill", d: "**Preview Bill** → pick a resident → see their exact invoice, including arrears and interest, before anyone else sees it." },
+            { t: "Preview a real bill", d: "**Preview bill** → pick a resident → see their exact invoice, including arrears and interest, before anyone else sees it." },
             { t: "Save Expense Sheet", d: "Nothing is billed yet. Saving simply stores the breakdown that the next Generate Dues run will use." },
           ],
         },
@@ -238,12 +243,12 @@ const SECRETARY_GUIDE = {
     {
       id: "generate",
       title: "Step 2 — Generating bills",
-      icon: "Refresh",
+      icon: "ReceiptText",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Generate Dues"] },
         {
           type: "p",
-          text: "**Generate Dues** creates one bill for every maintenance-enabled unit in the selected month. Here is exactly what it builds:",
+          text: "**Generate dues** creates one bill for every maintenance-enabled unit in the selected month. Here is exactly what it builds:",
         },
         {
           type: "table",
@@ -266,7 +271,7 @@ const SECRETARY_GUIDE = {
           type: "note",
           tone: "warn",
           title: "Bills raised automatically on the 1st carry the base amount only",
-          text: "Nexso auto-generates dues at 08:00 on the 1st of each month for every society with maintenance switched on — but that automatic run bills the **base amount alone**, with no expense-sheet share. Because a unit can only hold one bill per month, a later manual Generate cannot correct it. If you bill by expense sheet, build the sheet and press **Generate Dues** yourself before the 1st.",
+          text: "Nexso auto-generates dues at 08:00 on the 1st of each month for every society with maintenance switched on — but that automatic run bills the **base amount alone**, with no expense-sheet share. Because a unit can only hold one bill per month, a later manual Generate cannot correct it. If you bill by expense sheet, build the sheet and press **Generate dues** yourself before the 1st.",
         },
         {
           type: "note",
@@ -280,7 +285,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reminders",
       title: "Step 3 — Reminders",
-      icon: "Send",
+      icon: "BellRing",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Send Reminders"] },
         {
@@ -331,7 +336,7 @@ const SECRETARY_GUIDE = {
     {
       id: "mark-paid",
       title: "Step 4 — Recording payments",
-      icon: "PaymentCard",
+      icon: "HandCoins",
       blocks: [
         { type: "where", path: ["Maintenance", "Dues Collection tab", "Action column"] },
         {
@@ -344,7 +349,7 @@ const SECRETARY_GUIDE = {
           rows: [
             ["Paid through the online payment link (gateway)", "**Nothing.** The gateway tells Nexso, and the due flips to Paid on its own."],
             ["Paid by UPI to the society's ID", "The resident types their UTR on the pay page and the due becomes **To verify**. You confirm it against the bank statement."],
-            ["Cash, cheque or a direct bank transfer", "Type the reference in the *Ref / UTR* box and press **Mark Paid**."],
+            ["Cash, cheque or a direct bank transfer", "Type the reference in the *Ref / UTR* box and press **Mark paid**."],
           ],
         },
         {
@@ -438,7 +443,7 @@ const SECRETARY_GUIDE = {
     {
       id: "arrears",
       title: "Overdue, arrears and interest",
-      icon: "Warning",
+      icon: "TriangleAlert",
       blocks: [
         {
           type: "p",
@@ -450,7 +455,7 @@ const SECRETARY_GUIDE = {
         },
         {
           type: "p",
-          text: "**Interest.** The rate on the expense sheet (21% a year by default) drives the *Interest on Due* line you see on the **Preview Bill** screen and on an arrears invoice: last month's unpaid total, multiplied by the annual rate, divided by twelve.",
+          text: "**Interest.** The rate on the expense sheet (21% a year by default) drives the *Interest on Due* line you see on the **Preview bill** screen and on an arrears invoice: last month's unpaid total, multiplied by the annual rate, divided by twelve.",
         },
         {
           type: "note",
@@ -460,7 +465,7 @@ const SECRETARY_GUIDE = {
         },
         {
           type: "p",
-          text: "**Finding your arrears.** Set the month picker to a past month and set the filter to **Overdue**. Repeat for each month you want to chase. The **Account Tally** tab gives you the same thing at a glance — one row per month, with what was billed against what was collected.",
+          text: "**Finding your arrears.** Set the month picker to a past month and set the filter to **Overdue**. Repeat for each month you want to chase. The **Account tally** tab gives you the same thing at a glance — one row per month, with what was billed against what was collected.",
         },
       ],
     },
@@ -468,7 +473,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reports",
       title: "Reports & PDFs",
-      icon: "PDF",
+      icon: "FileText",
       blocks: [
         {
           type: "table",
@@ -477,14 +482,14 @@ const SECRETARY_GUIDE = {
             ["Unit invoice", "PDF button on any due row", "One resident's bill, with the full item-by-item breakdown and an invoice number. Send it when someone asks what they're paying for."],
             ["Collection register", "**Register PDF** button, Dues Collection tab", "The whole month on one sheet — every unit, amount, status — plus totals. The document to bring to a committee meeting."],
             ["Closure summary", "The closed-month banner, or the Account Tally rows", "The signed-off month: billed, collected, waived, overdue, expenses, surplus/deficit, who closed it and when."],
-            ["Account tally", "**Account Tally** tab", "A year at a glance, month by month, with running totals. Not a PDF — read it on screen."],
+            ["Account tally", "**Account tally** tab", "A year at a glance, month by month, with running totals. Not a PDF — read it on screen."],
           ],
         },
         {
           type: "note",
           tone: "tip",
           title: "Preview before you send",
-          text: "The **Preview Bill** button on the Expense Sheet tab renders any resident's invoice on screen, and prints. Use it to sanity-check a month's figures before a single resident sees them.",
+          text: "The **Preview bill** button on the Expense Sheet tab renders any resident's invoice on screen, and prints. Use it to sanity-check a month's figures before a single resident sees them.",
         },
       ],
     },
@@ -492,7 +497,7 @@ const SECRETARY_GUIDE = {
     {
       id: "residents",
       title: "Residents",
-      icon: "Group",
+      icon: "Users",
       blocks: [
         { type: "where", path: ["Residents"] },
         {
@@ -525,7 +530,7 @@ const SECRETARY_GUIDE = {
         { type: "where", path: ["Tickets"] },
         {
           type: "p",
-          text: "When a resident messages a complaint on WhatsApp, Nexso turns it into a ticket automatically and it appears on this screen. Your view is **read-only** — you can watch and filter, but assignment is handled by Nexso staff, who route the job to a verified vendor in the right trade.",
+          text: "When a resident messages a complaint on WhatsApp, Nexso turns it into a ticket automatically and it appears on this screen. Your view is **read-only** — you can filter by status, search, and click any ticket to see its full complaint and who it is waiting on — but assignment is handled by Nexso staff, who route the job to a verified vendor in the right trade.",
         },
         TICKET_STATUS_CHIPS,
         {
@@ -558,7 +563,7 @@ const SECRETARY_GUIDE = {
           rows: [
             ["Announcements", "In the resident portal's notice board", "Water shut-off, lift servicing, AGM notices. Can be pinned and given a priority."],
             ["Events", "The resident portal's calendar", "Diwali celebration, general body meeting, deep-clean day"],
-            ["Polls", "The resident portal, with live results for you", "Deciding things without a physical meeting"],
+            ["Polls", "The resident portal. You see live results; residents see the final result once it closes", "Deciding things without a physical meeting"],
             ["Broadcast", "WhatsApp, to everyone or to one tower", "Something that genuinely needs to interrupt people"],
             ["Emergency Alert", "WhatsApp, to everyone, marked urgent", "Fire, flood, gas leak, security incident"],
           ],
@@ -575,7 +580,7 @@ const SECRETARY_GUIDE = {
     {
       id: "finances",
       title: "Finances vs the Expense Sheet",
-      icon: "Money",
+      icon: "Wallet",
       blocks: [
         {
           type: "p",
@@ -607,7 +612,7 @@ const SECRETARY_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         { type: "p", text: "**Maintenance due statuses**" },
         {
@@ -636,7 +641,7 @@ const SECRETARY_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",
@@ -659,7 +664,7 @@ const SECRETARY_GUIDE = {
             },
             {
               q: "A resident insists they paid but their due still shows Pending",
-              a: "Filter by **Awaiting verification** first — if they paid by UPI and declared a UTR, it is waiting on you. If it isn't there, they may have paid without declaring anything; find it in the bank statement and record it manually with **Mark Paid** and the reference.",
+              a: "Filter by **Awaiting verification** first — if they paid by UPI and declared a UTR, it is waiting on you. If it isn't there, they may have paid without declaring anything; find it in the bank statement and record it manually with **Mark paid** and the reference.",
             },
             {
               q: "The amount on a bill is wrong",
@@ -667,7 +672,7 @@ const SECRETARY_GUIDE = {
             },
             {
               q: "I closed the month too early",
-              a: "Reopen it. Press **Reopen Month**, type the reason, make your corrections, and close again — the totals are recomputed from scratch on the second closure. The reopening is logged, which is the point.",
+              a: "Reopen it. Press **Reopen month**, type the reason, make your corrections, and close again — the totals are recomputed from scratch on the second closure. The reopening is logged, which is the point.",
             },
             {
               q: "Residents aren't receiving anything",
@@ -691,19 +696,19 @@ const VENDOR_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
-          text: "Nexso is how the societies you serve send you work. A resident reports a problem, the society routes it to a vendor in the right trade, and if that's you, it lands in **My Tickets**. Your whole job in this portal is to keep those tickets honest: start them when you start, resolve them when they're done.",
+          text: "Nexso is how the societies you serve send you work. A resident reports a problem, the society routes it to a vendor in the right trade, and if that's you, it lands in **My tickets**. Your whole job in this portal is to keep those tickets honest: start them when you start, resolve them when they're done.",
         },
         {
           type: "table",
           head: ["Screen", "What it shows"],
           rows: [
             ["Dashboard", "How many tickets are waiting, in progress, resolved and closed"],
-            ["My Tickets", "Every job assigned to you, with the resident's contact and location"],
-            ["My Profile", "Your business details, trades and verification status"],
+            ["My tickets", "Every job assigned to you, with the resident's contact and location"],
+            ["My profile", "Your business details, trades and verification status. Open it from the account menu at the bottom of the sidebar"],
           ],
         },
         {
@@ -718,7 +723,7 @@ const VENDOR_GUIDE = {
     {
       id: "login",
       title: "Signing in",
-      icon: "Signin",
+      icon: "LogIn",
       blocks: [
         {
           type: "p",
@@ -728,7 +733,7 @@ const VENDOR_GUIDE = {
           type: "bullets",
           items: [
             "Sign in at the Vendor Portal login (the **Vendor Portal** link at the bottom of the main sign-in screen).",
-            "Change your password later from **My Profile** whenever you want.",
+            "Change your password later from **My profile** (account menu, bottom of the sidebar) whenever you want.",
             "Forgotten it? Nexso support has to reset it — there is no self-service reset.",
           ],
         },
@@ -738,19 +743,19 @@ const VENDOR_GUIDE = {
     {
       id: "verification",
       title: "Verification status",
-      icon: "Certificate",
+      icon: "BadgeCheck",
       blocks: [
         {
           type: "p",
-          text: "Before work is routed to you, Nexso verifies your business — your documents, trades and contact details. Your current status is on **My Profile**.",
+          text: "Before work is routed to you, Nexso verifies your business — your documents, trades and contact details. Your current status is on **My profile**.",
         },
         {
           type: "chips",
           items: [
-            { label: "VERIFICATION_PENDING", tone: "amber", d: "Under review. You can sign in, but jobs generally won't be routed to you yet." },
-            { label: "APPROVED",             tone: "green", d: "Verified and in the pool — tickets in your trades can be assigned to you." },
-            { label: "REJECTED",             tone: "red",   d: "Verification was declined, with a reason. Contact Nexso to sort it out." },
-            { label: "SUSPENDED",            tone: "slate", d: "Temporarily paused, with a reason on record. No new work until it's lifted." },
+            { label: "Under review", tone: "amber", d: "Under review. You can sign in, but jobs generally won't be routed to you yet." },
+            { label: "Verified",     tone: "green", d: "Verified and in the pool — tickets in your trades can be assigned to you." },
+            { label: "Rejected",     tone: "red",   d: "Verification was declined, with a reason. Contact Nexso to sort it out." },
+            { label: "Suspended",    tone: "slate", d: "Temporarily paused, with a reason on record. No new work until it's lifted." },
           ],
         },
         {
@@ -772,7 +777,7 @@ const VENDOR_GUIDE = {
           items: [
             { t: "A resident reports a problem", d: "Usually by WhatsApp to their society. It becomes a ticket with a category, a description and a priority." },
             { t: "The society assigns it to you", d: "Based on your trades. The ticket moves to **Assigned** and is yours." },
-            { t: "You're notified", d: "The bell in the header shows a count, refreshed every 30 seconds, and **My Tickets** in the sidebar carries the same number. Tapping the bell opens your new jobs." },
+            { t: "You're notified", d: "The bell in the top bar shows a count, refreshed every 30 seconds, and **My tickets** in the sidebar carries the same number. Tapping the bell opens your new jobs." },
             { t: "The resident is told too", d: "They get a WhatsApp saying your business has been assigned and will attend shortly. That message sets their expectations — and starts your clock." },
           ],
         },
@@ -788,9 +793,9 @@ const VENDOR_GUIDE = {
     {
       id: "working",
       title: "Working a ticket",
-      icon: "Build",
+      icon: "Wrench",
       blocks: [
-        { type: "where", path: ["My Tickets", "click any row"] },
+        { type: "where", path: ["My tickets", "click any row"] },
         {
           type: "p",
           text: "Tickets move in one direction only, one step at a time. The portal shows exactly one button, and it is always the right next step:",
@@ -798,14 +803,14 @@ const VENDOR_GUIDE = {
         {
           type: "steps",
           items: [
-            { t: "Assigned → press ▶ Start Work", d: "Do this when you actually begin — travelling to site counts. The ticket becomes **In Progress** and the resident is told you've started." },
-            { t: "In Progress → press ✓ Mark Resolved", d: "Do this when the job is genuinely finished. The ticket becomes **Resolved** and the resident is told, with an invitation to come back if the problem returns." },
+            { t: "Assigned → press Start work", d: "Do this when you actually begin — travelling to site counts. The ticket becomes **In Progress** and the resident is told you've started." },
+            { t: "In progress → press Mark resolved", d: "Do this when the job is genuinely finished. The portal asks you to confirm, then the ticket becomes **Resolved** and the resident is told, with an invitation to come back if the problem returns." },
             { t: "Closed", d: "The society signs the job off. You don't do this, and nothing more is needed from you." },
           ],
         },
         {
           type: "p",
-          text: "You can act straight from the list using the button on the right of each row, or open the ticket first to see the detail panel — which is usually the better move, because it carries everything you need for the visit:",
+          text: "You can act straight from the list using the button on each row, or open the ticket first to see the detail panel — which is usually the better move, because it carries everything you need for the visit:",
         },
         {
           type: "bullets",
@@ -813,7 +818,7 @@ const VENDOR_GUIDE = {
             "**Category and priority** — what kind of job it is and how urgent",
             "**Description** — the resident's own words about the problem",
             "**Society, tower, floor and unit** — exactly where to go",
-            "**Resident name and WhatsApp** — tap the number to open a chat and confirm a time",
+            "**Resident name and WhatsApp** — tap **Chat on WhatsApp** to confirm a time, or **Call**",
             "**Created and last updated** — how long this has been waiting",
           ],
         },
@@ -829,7 +834,7 @@ const VENDOR_GUIDE = {
     {
       id: "resident-view",
       title: "What the resident is told",
-      icon: "Message",
+      icon: "MessageSquareText",
       blocks: [
         {
           type: "p",
@@ -840,8 +845,8 @@ const VENDOR_GUIDE = {
           head: ["You press", "They receive"],
           rows: [
             ["(assignment)", "\"Your complaint has been assigned to <your business>. They will attend to it shortly.\""],
-            ["Start Work", "\"<your business> has started working on it. We'll notify you once it's resolved.\""],
-            ["Mark Resolved", "\"Your complaint has been marked as resolved by <your business>. If the issue persists, just message us again.\""],
+            ["Start work", "\"<your business> has started working on it. We'll notify you once it's resolved.\""],
+            ["Mark resolved", "\"Your complaint has been marked as resolved by <your business>. If the issue persists, just message us again.\""],
           ],
         },
         {
@@ -856,7 +861,7 @@ const VENDOR_GUIDE = {
     {
       id: "priority",
       title: "Priority",
-      icon: "Warning",
+      icon: "Flag",
       blocks: [
         {
           type: "chips",
@@ -878,15 +883,15 @@ const VENDOR_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         TICKET_STATUS_CHIPS,
         {
           type: "table",
           head: ["Status", "Your next action"],
           rows: [
-            ["ASSIGNED", "Press **Start Work** when you begin"],
-            ["IN_PROGRESS", "Press **Mark Resolved** when the job is done"],
+            ["ASSIGNED", "Press **Start work** when you begin"],
+            ["IN_PROGRESS", "Press **Mark resolved** when the job is done"],
             ["RESOLVED", "Nothing — waiting on the society to close it"],
             ["CLOSED", "Nothing — finished"],
           ],
@@ -897,7 +902,7 @@ const VENDOR_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",
@@ -908,7 +913,7 @@ const VENDOR_GUIDE = {
             },
             {
               q: "A ticket vanished from my Assigned list",
-              a: "It moved on — check the **In Progress** filter. Tickets sort by status, so anything you've started drops below the new work.",
+              a: "It moved on — check the **In progress** tab. Tickets sort by status, so anything you've started drops below the new work.",
             },
             {
               q: "It says the ticket was updated elsewhere",
@@ -920,7 +925,7 @@ const VENDOR_GUIDE = {
             },
             {
               q: "The resident isn't answering",
-              a: "Tap the WhatsApp number in the detail panel — it opens a chat directly. If you still can't reach them, leave the ticket In Progress and tell the society; don't mark it resolved.",
+              a: "Tap **Chat on WhatsApp** in the detail panel — it opens a chat directly. If you still can't reach them, leave the ticket In Progress and tell the society; don't mark it resolved.",
             },
             {
               q: "I can't see the resident's number",
@@ -944,7 +949,7 @@ const ADMIN_GUIDE = {
     {
       id: "overview",
       title: "Start here",
-      icon: "Home",
+      icon: "House",
       blocks: [
         {
           type: "p",
@@ -955,11 +960,11 @@ const ADMIN_GUIDE = {
           type: "table",
           head: ["Screen", "Use it for"],
           rows: [
-            ["Incident Dashboard", "Every ticket on the platform — assign vendors and move statuses"],
+            ["Dashboard", "Where tickets stand across every society, the latest ones, and what is waiting on you"],
             ["Onboarding", "Register a society and walk it through the three setup steps"],
             ["Users", "Everyone known to the platform through WhatsApp"],
-            ["Complaints", "The ticket list with filters, for digging rather than acting"],
-            ["Vendors", "Register vendors, run the verification queue, approve / reject / suspend"],
+            ["Complaints", "Every ticket, with status tabs and search — open one to assign or move it"],
+            ["Vendors", "Register vendors, work the Awaiting verification tab, approve / reject / suspend"],
             ["Payments", "Placeholder — no gateway console is wired in yet"],
             ["Maintenance", "Dues across all societies, with the same tools the secretary has"],
           ],
@@ -976,7 +981,7 @@ const ADMIN_GUIDE = {
     {
       id: "onboarding",
       title: "Onboarding a society",
-      icon: "Add",
+      icon: "Building2",
       blocks: [
         { type: "where", path: ["Onboarding", "New Society"] },
         {
@@ -1004,11 +1009,15 @@ const ADMIN_GUIDE = {
           type: "note",
           tone: "danger",
           title: "The secretary password is shown exactly once",
-          text: "Creating the society mints a secretary account with the username `BLD-XXXXXX` and a temporary password, displayed on screen at that moment and never again. Copy it and hand it over before you navigate away. The secretary is forced to change it on first sign-in. If it's lost, use **Reset secretary password** on the society's detail page.",
+          text: "Creating the society mints a secretary account with the username `BLD-XXXXXX` and a temporary password, displayed on screen at that moment and never again. Copy it and hand it over before you navigate away. The secretary is forced to change it on first sign-in. If it's lost, use **Reset password** on the **Secretary login** card of the society's detail page.",
         },
         {
           type: "p",
-          text: "**After the wizard.** On the society's detail page you can add or edit residents, adjust the structure, create the **guard account** for the gate, and reset the secretary's password.",
+          text: "**The gate guard login.** The Residents step also has a **Gate guard login** card: one username and password per society, for the Guard portal at `/guard`. Set it there or later from the society's detail page.",
+        },
+        {
+          type: "p",
+          text: "**After the wizard.** On the society's detail page you can add, edit or remove residents, set or change the gate guard login, and reset the secretary's password.",
         },
         {
           type: "note",
@@ -1024,7 +1033,7 @@ const ADMIN_GUIDE = {
       title: "Tickets: intake and routing",
       icon: "Ticket",
       blocks: [
-        { type: "where", path: ["Incident Dashboard"] },
+        { type: "where", path: ["Dashboard"] },
         {
           type: "p",
           text: "Residents report problems on WhatsApp. The webhook reads the message, works out what it is about, and creates a ticket against the right society and resident. From there it needs a human — you — to put it in front of a vendor.",
@@ -1032,8 +1041,8 @@ const ADMIN_GUIDE = {
         {
           type: "steps",
           items: [
-            { t: "Read the new Open tickets", d: "The sidebar count covers Open plus Assigned, refreshed every 30 seconds." },
-            { t: "Assign a vendor", d: "Pick one whose trades match the category. The ticket moves to **Assigned**." },
+            { t: "Read the new Open tickets", d: "The count beside **Dashboard** in the sidebar covers Open plus Assigned. It refreshes every 30 seconds, and at once after you save a ticket." },
+            { t: "Assign a vendor", d: "Open the ticket, from the Dashboard or from **Complaints**, and pick a vendor whose trades match the category. Choosing a vendor for an Open ticket sets it to **Assigned**; save to send it." },
             { t: "Let the vendor work", d: "They move it to In Progress and then Resolved from their own portal. Every move messages the resident automatically." },
             { t: "Close it", d: "Once the resident is satisfied, close the ticket. That is the final state, and yours to set." },
           ],
@@ -1057,7 +1066,7 @@ const ADMIN_GUIDE = {
     {
       id: "vendors",
       title: "Vendors and verification",
-      icon: "Shop",
+      icon: "Store",
       blocks: [
         { type: "where", path: ["Vendors"] },
         {
@@ -1077,11 +1086,11 @@ const ADMIN_GUIDE = {
             },
             {
               t: "Check their documents",
-              d: "The vendor's detail view lists everything uploaded against them.",
+              d: "Open the vendor; the **Documents** tab lists everything uploaded against them.",
             },
             {
               t: "Approve or reject",
-              d: "**Verification Queue** holds everyone still pending. Approving puts them in the routing pool; rejecting requires a reason, which is kept on the record.",
+              d: "The **Awaiting verification** tab holds everyone still pending; act on one from the **Verification** tab of their detail view. Approving puts them in the routing pool; rejecting requires a reason, which is kept on the record.",
             },
           ],
         },
@@ -1112,7 +1121,7 @@ const ADMIN_GUIDE = {
     {
       id: "maintenance",
       title: "Maintenance across societies",
-      icon: "Money",
+      icon: "ReceiptIndianRupee",
       blocks: [
         { type: "where", path: ["Maintenance"] },
         {
@@ -1145,7 +1154,7 @@ const ADMIN_GUIDE = {
     {
       id: "payment-rails",
       title: "Payment rails",
-      icon: "PaymentCard",
+      icon: "CreditCard",
       blocks: [
         {
           type: "p",
@@ -1210,7 +1219,7 @@ const ADMIN_GUIDE = {
           type: "bullets",
           items: [
             "**Users** lists everyone the platform knows through WhatsApp, with their number and apartment. It's a lookup, not an editor.",
-            "**Complaints** is the ticket list with filters — the place to answer *what happened with this?* rather than the place to act. Assigning happens on the Incident Dashboard.",
+            "**Complaints** is every ticket, with status tabs, search and sortable columns — the place to answer *what happened with this?* Opening a ticket gives the same assign / status sheet as the Dashboard, so you can act from either.",
             "**Payments** is a placeholder: no gateway console is wired into it yet. Reconciliation lives in **Maintenance**.",
           ],
         },
@@ -1220,7 +1229,7 @@ const ADMIN_GUIDE = {
     {
       id: "reference",
       title: "Status reference",
-      icon: "BulletedList",
+      icon: "ListChecks",
       blocks: [
         { type: "p", text: "**Tickets**" },
         TICKET_STATUS_CHIPS,
@@ -1251,7 +1260,7 @@ const ADMIN_GUIDE = {
     {
       id: "faq",
       title: "When something looks wrong",
-      icon: "Help",
+      icon: "LifeBuoy",
       blocks: [
         {
           type: "faq",
@@ -1262,7 +1271,7 @@ const ADMIN_GUIDE = {
             },
             {
               q: "A secretary has lost their password",
-              a: "Open the society's detail page and use **Reset secretary password**. The new temporary password is shown once, and they'll be forced to change it on sign-in.",
+              a: "Open the society's detail page and use **Reset password** on the **Secretary login** card. The new temporary password is shown once, and they'll be forced to change it on sign-in.",
             },
             {
               q: "WhatsApp messages aren't becoming tickets",

@@ -1,203 +1,282 @@
 /**
  * VendorProfile.jsx
  * ──────────────────
- * Vendor portal profile page — shows their vendor info and allows changing password.
+ * The vendor's own record (read-only; Nexso edits it), verification status,
+ * change password, sign out. The status wording follows the "Verification
+ * status" section of VENDOR_GUIDE in guide/guideContent.js.
  */
 
-import React, { useEffect, useState } from "react";
-import { Text, PrimaryButton, Spinner, MessageBar, MessageBarType } from "@fluentui/react";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { PasswordChangeFields } from "../../components/shared/PasswordChangeFields.jsx";
-import { ErrorBanner, getErrMsg } from "../../components/shared/ErrorBanner.jsx";
-import { api } from "../../services/api.js";
-import "../../styles/VendorLayout.css";
+import * as React from "react";
+import { BadgeCheck, CircleCheck, LoaderCircle, LogOut } from "lucide-react";
+import { cn } from "cn";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Field, FormError } from "@/components/blocks/Field";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
 
-function InfoRow({ label, value }) {
-  if (!value) return null;
+const EMPTY_PW = { currentPassword: "", newPassword: "", confirm: "" };
+
+const VERIFICATION = {
+  VERIFICATION_PENDING: {
+    label: "Under review",
+    pill: "bg-amber-50 text-amber-800 ring-amber-600/20",
+    dot: "bg-amber-500",
+    text: "Nexso is checking your documents. You can sign in, but jobs generally won't be routed to you yet.",
+  },
+  APPROVED: {
+    label: "Verified",
+    pill: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
+    dot: "bg-emerald-500",
+    text: "You're verified. Tickets in your trades can be assigned to you.",
+  },
+  REJECTED: {
+    label: "Rejected",
+    pill: "bg-rose-50 text-rose-700 ring-rose-600/15",
+    dot: "bg-rose-500",
+    text: "Verification was declined. Contact Nexso to sort it out.",
+  },
+  SUSPENDED: {
+    label: "Suspended",
+    pill: "bg-slate-100 text-slate-600 ring-slate-500/15",
+    dot: "bg-slate-400",
+    text: "Your account is paused. No new work will reach you until Nexso lifts it.",
+  },
+};
+
+function VerificationPill({ status }) {
+  const v = VERIFICATION[status];
+  const label = v ? v.label : String(status || "Unknown").replace(/_/g, " ").toLowerCase();
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-      <span style={{ fontSize: 11, fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-        {label}
-      </span>
-      <span style={{ fontSize: 14, color: "#1e293b", fontWeight: 500 }}>{value}</span>
-    </div>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap capitalize ring-1 ring-inset",
+        v ? v.pill : VERIFICATION.SUSPENDED.pill,
+      )}
+    >
+      <span className={cn("size-1.5 rounded-full", v ? v.dot : VERIFICATION.SUSPENDED.dot)} aria-hidden="true" />
+      {label}
+    </span>
   );
 }
 
-// ── Change password form ──────────────────────────────────────────────────────
+function initials(name) {
+  return String(name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("") || "?";
+}
 
-function ChangePasswordForm({ onLogout }) {
-  const [form,    setForm]    = useState({ currentPassword: "", newPassword: "", confirm: "" });
-  const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error,   setError]   = useState("");
+function InfoList({ rows }) {
+  return (
+    <dl className="divide-y">
+      {rows.map(([label, value]) => (
+        <div key={label} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[11rem_1fr] sm:gap-4">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="text-sm font-medium break-words text-foreground">{value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
-  const mismatch = form.confirm && form.newPassword !== form.confirm;
+function SectionCard({ title, description, children }) {
+  return (
+    <Card className="gap-0 py-0">
+      <CardHeader className="border-b px-5 py-4 sm:px-6">
+        <CardTitle className="text-base">{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="px-5 py-5 sm:px-6">{children}</CardContent>
+    </Card>
+  );
+}
+
+function BusinessCard({ v }) {
+  const name = v.business_name || v.name;
+  const status = VERIFICATION[v.verification_status];
+
+  return (
+    <Card className="gap-0 overflow-hidden py-0">
+      <div className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-navy text-base font-semibold text-brand-yellow">
+          {initials(name)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold tracking-tight break-words text-foreground">{name}</h2>
+          {v.owner_name && <p className="truncate text-sm text-muted-foreground">{v.owner_name}</p>}
+        </div>
+        <VerificationPill status={v.verification_status} />
+      </div>
+      {status && (
+        <p className="flex items-start gap-2 border-t bg-muted/40 px-5 py-3 text-sm text-muted-foreground sm:px-6">
+          <BadgeCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {status.text}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ChangePasswordForm() {
+  const [form,    setForm]    = React.useState(EMPTY_PW);
+  const [saving,  setSaving]  = React.useState(false);
+  const [success, setSuccess] = React.useState(false);
+  const [error,   setError]   = React.useState("");
+
+  const mismatch = Boolean(form.confirm && form.newPassword !== form.confirm);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (form.newPassword !== form.confirm) return;
-    setLoading(true);
     setError("");
     setSuccess(false);
+    if (form.newPassword !== form.confirm) { setError("New passwords do not match."); return; }
+    if (form.newPassword.length < 8)       { setError("New password must be at least 8 characters."); return; }
+
+    setSaving(true);
     try {
       await api.auth.changePassword(form.currentPassword, form.newPassword);
       setSuccess(true);
-      setForm({ currentPassword: "", newPassword: "", confirm: "" });
+      setForm(EMPTY_PW);
     } catch (err) {
       setError(
         err.code === "current_password_wrong"
           ? "Current password is incorrect."
           : err.code === "password_too_short"
             ? "New password must be at least 8 characters."
-            : "Failed to change password. Please try again.",
+            : err.status === 0
+              ? "Could not reach the server. Check your connection."
+              : "Failed to change password. Please try again.",
       );
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {success && (
-          <MessageBar messageBarType={MessageBarType.success}>
-            Password changed successfully.
-          </MessageBar>
-        )}
-        {error && (
-          <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>
-        )}
-
-        <PasswordChangeFields
-          form={form}
-          onFieldChange={(field, v) => setForm((s) => ({ ...s, [field]: v }))}
-          mismatch={mismatch}
-          loading={loading}
-        />
-
-        <div style={{ display: "flex", gap: 10 }}>
-          {loading
-            ? <Spinner label="Saving…" />
-            : <PrimaryButton type="submit" text="Change Password" disabled={Boolean(mismatch)} />
-          }
+    <form onSubmit={handleSubmit} className="grid max-w-sm gap-4">
+      {success && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+          Password changed successfully.
         </div>
+      )}
+      <FormError message={error} />
+      <Field label="Current password" htmlFor="pw-current" required>
+        <Input id="pw-current" type="password" autoComplete="current-password" value={form.currentPassword} onChange={set("currentPassword")} required disabled={saving} />
+      </Field>
+      <Field label="New password" htmlFor="pw-new" required hint="At least 8 characters.">
+        <Input id="pw-new" type="password" autoComplete="new-password" value={form.newPassword} onChange={set("newPassword")} required disabled={saving} />
+      </Field>
+      <Field label="Confirm new password" htmlFor="pw-confirm" required error={mismatch ? "Passwords do not match." : null}>
+        <Input id="pw-confirm" type="password" autoComplete="new-password" value={form.confirm} onChange={set("confirm")} required disabled={saving} aria-invalid={mismatch || undefined} />
+      </Field>
+      <div>
+        <Button type="submit" disabled={saving || mismatch}>
+          {saving && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+          {saving ? "Saving…" : "Update password"}
+        </Button>
       </div>
     </form>
   );
 }
 
-// ── Main component ─────────────────────────────────────────────────────────────
+function ProfileSkeleton() {
+  return Array.from({ length: 3 }, (_, i) => (
+    <Card key={i} className="gap-3 p-6">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-2/3" />
+    </Card>
+  ));
+}
 
 export function VendorProfile({ onLogout }) {
-  const [vendor,  setVendor]  = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState("");
-  const [loadKey, setLoadKey] = useState(0);
+  const [profile, setProfile] = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error,   setError]   = React.useState("");
+  const [loadKey, setLoadKey] = React.useState(0);
 
-  useEffect(() => {
+  React.useEffect(() => {
     let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError("");
-      try {
-        const data = await api.vendorPortal.profile();
-        if (!cancelled) setVendor(data);
-      } catch (err) {
-        if (!cancelled) setError(getErrMsg(err, "Failed to load profile."));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    load();
+    setLoading(true);
+    setError("");
+    api.vendorPortal.profile()
+      .then((data) => { if (!cancelled) setProfile(data); })
+      .catch((err) => { if (!cancelled) setError(getErrMsg(err, "Failed to load profile.")); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [loadKey]);
 
-  const v = vendor?.vendor;
+  const v = profile?.vendor;
 
   return (
-    <div className="vnd-page">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
-        title="My Profile"
-        subtitle="Your vendor account details"
+        title="My profile"
+        description="Your business details as Nexso has them, and your sign-in."
+        actions={
+          <Button variant="outline" onClick={onLogout}>
+            <LogOut aria-hidden="true" />
+            Sign out
+          </Button>
+        }
       />
 
       <ErrorBanner message={error} onRetry={() => setLoadKey((k) => k + 1)} />
 
       {loading ? (
-        <Spinner label="Loading profile…" />
+        <ProfileSkeleton />
       ) : v ? (
         <>
-          {/* Vendor info card */}
-          <div className="vnd-card">
-            <div className="vnd-card-header">
-              <Text styles={{ root: { fontSize: 15, fontWeight: 600, color: "#1e293b" } }}>
-                Vendor Information
-              </Text>
-              <span style={{
-                fontSize: 11, fontWeight: 600, color: "#16a34a",
-                background: "#f0fdf4", border: "1px solid #bbf7d0",
-                borderRadius: 4, padding: "2px 8px",
-              }}>
-                {v.verification_status}
-              </span>
-            </div>
+          <BusinessCard v={v} />
 
-            <div style={{ padding: 24, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 20 }}>
-              <InfoRow label="Business Name" value={v.business_name || v.name} />
-              <InfoRow label="Owner / Contact" value={v.owner_name} />
-              <InfoRow label="Login Username" value={vendor.username} />
-              <InfoRow label="Email" value={v.email} />
-              <InfoRow label="Phone" value={v.phone} />
-              <InfoRow label="WhatsApp" value={v.whatsapp_number} />
-              <InfoRow label="GST Number" value={v.gst} />
-              <InfoRow label="Team Size" value={v.team_size ? `${v.team_size} people` : null} />
-              <InfoRow label="Emergency Available" value={v.emergency_availability ? "Yes" : "No"} />
-              {v.categories?.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, gridColumn: "1 / -1" }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                    Service Categories
-                  </span>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {v.categories.map((cat) => (
-                      <span key={cat} style={{
-                        background: "#eff6ff", color: "#3b82f6",
-                        borderRadius: 4, padding: "3px 10px",
-                        fontSize: 12, fontWeight: 500,
-                      }}>
-                        {cat}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <SectionCard
+            title="Business details"
+            description="To change any of these, contact Nexso support."
+          >
+            <InfoList
+              rows={[
+                ["Business name",   v.business_name || v.name],
+                ["Owner / contact", v.owner_name],
+                ["Email",           v.email],
+                ["Phone",           v.phone && <span className="tabular-nums">{v.phone}</span>],
+                ["WhatsApp",        v.whatsapp_number && <span className="tabular-nums">{v.whatsapp_number}</span>],
+                ["GST number",      v.gst && <span className="font-mono">{v.gst}</span>],
+                ["Team size",       v.team_size ? `${v.team_size} ${v.team_size === 1 ? "person" : "people"}` : null],
+                ["Emergency call-outs", v.emergency_availability ? "Available" : "Not available"],
+                ["Sign-in username", profile.username && <span className="font-mono">{profile.username}</span>],
+              ]}
+            />
+          </SectionCard>
 
-          {/* Change password card */}
-          <div className="vnd-card">
-            <div className="vnd-card-header">
-              <Text styles={{ root: { fontSize: 15, fontWeight: 600, color: "#1e293b" } }}>
-                Change Password
-              </Text>
-            </div>
-            <div style={{ padding: 24, maxWidth: 400 }}>
-              <ChangePasswordForm onLogout={onLogout} />
-            </div>
-          </div>
+          <SectionCard
+            title="Trades"
+            description="Jobs are routed to you by these categories. If they're wrong or incomplete, ask Nexso to update them."
+          >
+            {v.categories?.length > 0 ? (
+              <ul className="flex flex-wrap gap-2">
+                {v.categories.map((cat) => (
+                  <li key={cat} className="rounded-full bg-brand-navy/8 px-3 py-1 text-sm font-medium text-brand-navy">
+                    {cat}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No trades on record yet.</p>
+            )}
+          </SectionCard>
 
-          {/* Sign out */}
-          <div>
-            <button
-              onClick={onLogout}
-              className="vnd-btn vnd-btn--ghost"
-              style={{ color: "#dc2626", borderColor: "#fecaca" }}
-            >
-              Sign Out
-            </button>
-          </div>
+          <SectionCard title="Change password">
+            <ChangePasswordForm />
+          </SectionCard>
         </>
       ) : null}
     </div>
