@@ -1,358 +1,214 @@
-import React, { useState } from "react";
-import { Icon } from "@fluentui/react";
-import { BHK_OPTIONS, CONTACT_OPTIONS } from "../../utils/onboardingUtils.js";
-import { validatePhone, validateEmail } from "../../utils/validation.js";
-import "../../styles/onboardingModals.css";
+/**
+ * AddResidentModal.jsx: add or edit one resident in the onboarding wizard's
+ * Residents step. Nothing is saved to the API here; the wizard imports the
+ * whole list when it finishes.
+ *
+ *   Add mode   pick tower → floor → unit, then fill in details → onAdd(resident)
+ *   Edit mode  pass editResident; the unit is fixed → onSave(updated)
+ *
+ * A unit holds at most one Owner and one Tenant. Mounted only while open.
+ */
 
-// Defined outside the modal so its identity is stable across re-renders.
-// Defining it inside would cause React to unmount/remount the <input> on every
-// keystroke (new function reference → new component type → focus lost).
-function Field({ value, onChange, placeholder, type = "text", error }) {
+import * as React from "react";
+import { Check } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { FormError } from "@/components/blocks/Field";
+import { ResidentFields, residentFormFrom, validateResident } from "./ResidentFields.jsx";
+
+function Chip({ selected, disabled, partial, title, onClick, children }) {
   return (
-    <div className="ob-field-wrap">
-      <input
-        type={type}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        className={`ob-field-input${error ? " ob-field-input--error" : ""}`}
-      />
-      {error && <span className="ob-field-error">{error}</span>}
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-pressed={selected}
+      className={cn(
+        "inline-flex h-8 items-center gap-1 rounded-lg border px-3 text-sm font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        selected && "border-brand-navy bg-brand-navy text-white",
+        !selected && !disabled && "bg-card text-foreground/80 hover:border-brand-sky/60 hover:bg-accent",
+        !selected && partial && "border-amber-300 bg-amber-50 text-amber-900",
+        disabled && "cursor-not-allowed border-dashed bg-muted text-muted-foreground line-through",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
-// ─── AddResidentModal ─────────────────────────────────────────────────────────
-// Add mode  : select unit → fill details → onAdd(resident)
-// Edit mode : pass editResident prop → form pre-filled, unit locked → onSave(updated)
+function PickerRow({ label, children }) {
+  return (
+    <div className="grid gap-2">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
+    </div>
+  );
+}
 
 export function AddResidentModal({
   towers,
   residents,
   onAdd,
-  onSave,       // edit mode callback: (updatedResident) => void
+  onSave,
   onClose,
   initialTowerIdx = 0,
   initialFloorIdx = null,
   initialUnit     = "",
-  editResident    = null,   // resident object to edit; null = add mode
+  editResident    = null,
 }) {
   const editMode = !!editResident;
 
-  const [selTowerIdx, setSelTowerIdx] = useState(initialTowerIdx);
-  const [selFloorIdx, setSelFloorIdx] = useState(initialFloorIdx);
-  const [selUnit,     setSelUnit    ] = useState(initialUnit);
-  const [form, setForm] = useState(
-    editMode
-      ? {
-          name:              editResident.name              ?? "",
-          phone:             editResident.phone             ?? "",
-          email:             editResident.email             ?? "",
-          aadhar_number:     editResident.aadhar_number     ?? "",
-          preferred_contact: editResident.preferred_contact ?? "WHATSAPP",
-          bhk:               editResident.bhk               ?? "",
-          resident_type:     editResident.resident_type     ?? "OWNER",
-          family_members:    editResident.family_members    ?? 0,
-        }
-      : {
-          name: "", phone: "", email: "", aadhar_number: "",
-          preferred_contact: "WHATSAPP", bhk: "", resident_type: "OWNER", family_members: 0,
-        }
-  );
-  const [err,         setErr        ] = useState("");
-  const [fieldErrors, setFieldErrors] = useState({});
+  const [towerIdx, setTowerIdx] = React.useState(initialTowerIdx);
+  const [floorIdx, setFloorIdx] = React.useState(initialFloorIdx);
+  const [unit,     setUnit]     = React.useState(initialUnit);
+  const [form,     setForm]     = React.useState(() => residentFormFrom(editResident));
+  const [errors,   setErrors]   = React.useState({});
+  const [formError, setFormError] = React.useState("");
 
-  const tower       = towers[selTowerIdx] || null;
-  const floors      = tower?.floors || [];
-  const selFloorObj = selFloorIdx !== null ? floors[selFloorIdx] : null;
-  const units       = selFloorObj?.units || [];
+  const tower  = towers[towerIdx] || null;
+  const floors = tower?.floors || [];
+  const floor  = floorIdx !== null ? floors[floorIdx] : null;
+  const units  = floor?.units || [];
 
-  // Track occupied slots by type so a unit can hold one OWNER and one TENANT.
-  // In edit mode, exclude the current resident so their own slot isn't blocked.
-  const assignedSlots = new Set(
+  // Occupied slots, so a unit can take one OWNER and one TENANT. In edit mode
+  // the resident's own slot doesn't count against them.
+  const taken = React.useMemo(() => new Set(
     residents
       .filter((r) => !editMode || r.id !== editResident.id)
-      .map((r) => `${r.tower_idx}:${r.unit_number}:${r.resident_type}`)
-  );
+      .map((r) => `${r.tower_idx}:${r.unit_number}:${r.resident_type}`),
+  ), [residents, editMode, editResident]);
 
-  const isUnitFull    = (tIdx, unit) =>
-    assignedSlots.has(`${tIdx}:${unit}:OWNER`) &&
-    assignedSlots.has(`${tIdx}:${unit}:TENANT`);
+  const slotTaken = (tIdx, u, type) => taken.has(`${tIdx}:${u}:${type}`);
+  const isFull    = (tIdx, u) => slotTaken(tIdx, u, "OWNER") && slotTaken(tIdx, u, "TENANT");
+  const isPartial = (tIdx, u) => !isFull(tIdx, u) && (slotTaken(tIdx, u, "OWNER") || slotTaken(tIdx, u, "TENANT"));
 
-  const isUnitPartial = (tIdx, unit) =>
-    !isUnitFull(tIdx, unit) && (
-      assignedSlots.has(`${tIdx}:${unit}:OWNER`) ||
-      assignedSlots.has(`${tIdx}:${unit}:TENANT`)
-    );
+  const unitTower = editMode ? editResident.tower_idx : towerIdx;
+  const unitNum   = editMode ? editResident.unit_number : unit;
+  const takenTypes = unitNum ? ["OWNER", "TENANT"].filter((t) => slotTaken(unitTower, unitNum, t)) : [];
 
-  const set = (key, val) => setForm((p) => ({ ...p, [key]: val }));
-
-  const handleTowerChange = (idx) => { setSelTowerIdx(idx); setSelFloorIdx(null); setSelUnit(""); setErr(""); };
-  const handleFloorChange = (idx) => { setSelFloorIdx(idx); setSelUnit(""); setErr(""); };
-
-  const handleUnitSelect = (unit) => {
-    setSelUnit(unit);
-    setErr("");
-    // Auto-set resident_type to the vacant slot if one is already taken
-    const hasOwner  = assignedSlots.has(`${selTowerIdx}:${unit}:OWNER`);
-    const hasTenant = assignedSlots.has(`${selTowerIdx}:${unit}:TENANT`);
-    if (hasOwner && !hasTenant) set("resident_type", "TENANT");
-    else if (!hasOwner && hasTenant) set("resident_type", "OWNER");
+  const set = (k, v) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    setErrors((e) => ({ ...e, [k]: undefined }));
+    setFormError("");
   };
 
-  const handleSubmit = () => {
-    if (!editMode && !selUnit) return setErr("Please select a unit number.");
-    if (!form.name.trim())     return setErr("Resident name is required.");
-    if (!form.phone.trim())    return setErr("Phone number is required.");
+  const pickTower = (i) => { setTowerIdx(i); setFloorIdx(null); setUnit(""); setFormError(""); };
+  const pickFloor = (i) => { setFloorIdx(i); setUnit(""); setFormError(""); };
+  const pickUnit = (u) => {
+    setUnit(u);
+    setFormError("");
+    // Default to whichever slot is still free.
+    const owner = slotTaken(towerIdx, u, "OWNER");
+    const tenant = slotTaken(towerIdx, u, "TENANT");
+    if (owner && !tenant) set("resident_type", "TENANT");
+    else if (!owner && tenant) set("resident_type", "OWNER");
+  };
 
-    // Prevent duplicate owner/tenant for the same unit
-    if (!editMode && assignedSlots.has(`${selTowerIdx}:${selUnit}:${form.resident_type}`)) {
-      return setErr(`An ${form.resident_type === "OWNER" ? "Owner" : "Tenant"} is already assigned to this unit.`);
+  const submit = (e) => {
+    e.preventDefault();
+    if (!editMode && !unit) { setFormError("Pick a unit first."); return; }
+    const errs = validateResident(form);
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    if (!editMode && slotTaken(towerIdx, unit, form.resident_type)) {
+      setFormError(`Unit ${unit} already has ${form.resident_type === "OWNER" ? "an owner" : "a tenant"}.`);
+      return;
     }
-
-    // Format validation — only when a value is present
-    const errs = {};
-    const phoneErr = validatePhone(form.phone);
-    const emailErr = validateEmail(form.email);
-    if (phoneErr) errs.phone = phoneErr;
-    if (emailErr) errs.email = emailErr;
-    if (Object.keys(errs).length) { setFieldErrors(errs); setErr(""); return; }
-    setFieldErrors({});
-
-    if (editMode) {
-      onSave({ ...editResident, ...form });
-    } else {
-      onAdd({ id: Date.now(), tower_idx: selTowerIdx, unit_number: selUnit, ...form });
-    }
+    if (editMode) onSave({ ...editResident, ...form });
+    else onAdd({ id: Date.now(), tower_idx: towerIdx, unit_number: unit, ...form });
     onClose();
   };
 
-  const canSubmit    = editMode ? (!!form.name && !!form.phone) : (!!selUnit && !!form.name && !!form.phone);
-  const unitSelected = editMode || !!selUnit;
+  const locked = !editMode && !unit;
 
   return (
-    <div className="ob-overlay">
-      <div className="arm-container">
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b p-6 pr-12">
+          <DialogTitle>{editMode ? "Edit resident" : "Add resident"}</DialogTitle>
+          <DialogDescription>
+            {editMode
+              ? `${towers[editResident.tower_idx]?.name || "Tower"} · Unit ${editResident.unit_number}`
+              : "Pick the unit, then fill in their details. Nothing is saved until you finish the wizard."}
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Header */}
-        <div className="arm-header">
-          <div className="arm-header-inner">
-            <div className={`arm-icon-wrap${editMode ? " arm-icon-wrap--edit" : ""}`}>
-              <Icon
-                iconName={editMode ? "Edit" : "ContactCard"}
-                styles={{ root: { color: "#fff", fontSize: 18 } }}
-              />
-            </div>
-            <div>
-              <div className="arm-title">{editMode ? "Edit Resident" : "Add Resident"}</div>
-              <div className="arm-subtitle">
-                {editMode
-                  ? `Editing Unit ${editResident.unit_number}`
-                  : "Select a unit, then fill in details"}
-              </div>
-            </div>
-          </div>
-          <button onClick={onClose} className="ob-close-btn">×</button>
-        </div>
-
-        {/* Body */}
-        <div className="ob-modal-body">
-
-          {/* ── Unit Picker — add mode only ── */}
+        <form id="add-resident-form" onSubmit={submit} noValidate className="grid content-start gap-6 overflow-y-auto p-6">
           {!editMode && (
-            <div className="arm-unit-picker">
-              <div className="ob-section-label">① Select Unit</div>
-
-              {/* Tower tabs */}
-              <div className="arm-tower-tabs">
-                {towers.map((t, i) => (
-                  <button
-                    key={i}
-                    onClick={() => handleTowerChange(i)}
-                    className={`arm-tower-tab${selTowerIdx === i ? " arm-tower-tab--selected" : ""}`}
-                  >
-                    {t.name}
-                  </button>
-                ))}
-              </div>
-
-              {/* Floor row */}
-              {tower && (
-                <div className="arm-floor-row">
-                  <div className="arm-picker-sublabel">Floor</div>
-                  <div className="arm-chips-row">
-                    {floors.map((f, fi) => (
-                      <button
-                        key={fi}
-                        onClick={() => handleFloorChange(fi)}
-                        className={`arm-floor-tab${selFloorIdx === fi ? " arm-floor-tab--selected" : ""}`}
-                      >
-                        Floor {f.floor_number}
-                      </button>
+            <section className="grid gap-4 rounded-xl border bg-muted/30 p-4">
+              {towers.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No towers yet. Go back a step to add the unit structure.</p>
+              ) : (
+                <>
+                  <PickerRow label="Tower">
+                    {towers.map((t, i) => (
+                      <Chip key={i} selected={towerIdx === i} onClick={() => pickTower(i)}>{t.name}</Chip>
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Unit chips */}
-              {selFloorObj && (
-                <div>
-                  <div className="arm-picker-sublabel">Unit</div>
-                  {units.length === 0 ? (
-                    <div className="arm-no-items">No units defined for this floor.</div>
-                  ) : (
-                    <div className="arm-chips-row">
-                      {units.map((u, ui) => {
-                        const full     = isUnitFull(selTowerIdx, u);
-                        const partial  = isUnitPartial(selTowerIdx, u);
-                        const selected = selUnit === u;
-                        const takenType = assignedSlots.has(`${selTowerIdx}:${u}:OWNER`) ? "Owner" : "Tenant";
+                  </PickerRow>
+                  {tower && (
+                    <PickerRow label="Floor">
+                      {floors.map((f, i) => (
+                        <Chip key={i} selected={floorIdx === i} onClick={() => pickFloor(i)}>Floor {f.floor_number}</Chip>
+                      ))}
+                    </PickerRow>
+                  )}
+                  {floor && (
+                    <PickerRow label="Unit">
+                      {units.length === 0 ? (
+                        <span className="text-sm text-muted-foreground">No units on this floor.</span>
+                      ) : units.map((u) => {
+                        const full = isFull(towerIdx, u);
+                        const partial = isPartial(towerIdx, u);
+                        const has = slotTaken(towerIdx, u, "OWNER") ? "Owner" : "Tenant";
                         return (
-                          <button
-                            key={ui}
-                            onClick={() => !full && handleUnitSelect(u)}
-                            title={
-                              full    ? "Both Owner and Tenant already assigned" :
-                              partial ? `${takenType} assigned — click to add the other type` :
-                                        `Select unit ${u}`
-                            }
-                            className={`arm-unit-chip${selected ? " arm-unit-chip--selected" : ""}${full ? " arm-unit-chip--filled" : ""}${partial ? " arm-unit-chip--partial" : ""}`}
+                          <Chip
+                            key={u}
+                            selected={unit === u}
+                            disabled={full}
+                            partial={partial}
+                            onClick={() => pickUnit(u)}
+                            title={full ? "Has both an owner and a tenant" : partial ? `${has} added; you can add the other` : `Unit ${u}`}
                           >
-                            {full    && <span className="arm-unit-check">✓</span>}
-                            {partial && <span className="arm-unit-check">½</span>}
+                            {unit === u && <Check className="size-3.5" aria-hidden="true" />}
                             {u}
-                          </button>
+                          </Chip>
                         );
                       })}
-                    </div>
+                    </PickerRow>
                   )}
-                </div>
+                  {floor && units.length > 0 && (
+                    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-amber-300 bg-amber-50" aria-hidden="true" /> Owner or tenant added</span>
+                      <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed bg-muted" aria-hidden="true" /> Full</span>
+                    </p>
+                  )}
+                </>
               )}
-
-              {!tower && (
-                <div className="arm-no-items">
-                  No towers defined. Go back to Step 2 to add towers.
-                </div>
-              )}
-            </div>
+            </section>
           )}
 
-          {/* ── Resident Details ── */}
-          <div className={`arm-details-section${!unitSelected ? " arm-details-section--locked" : ""}`}>
-            <div className="arm-section-label-row ob-section-label">
-              {editMode ? "Resident Details" : "② Resident Details"}
-              {(selUnit || editMode) && (
-                <span className="arm-unit-badge">
-                  Unit {editMode ? editResident.unit_number : selUnit}
-                </span>
-              )}
-            </div>
+          <fieldset disabled={locked} className={cn("grid gap-3 transition-opacity", locked && "opacity-50")}>
+            {!editMode && (
+              <legend className="mb-3 text-sm font-semibold text-foreground">
+                {unit ? `Resident of unit ${unit}` : "Resident details"}
+              </legend>
+            )}
+            <ResidentFields form={form} set={set} errors={errors} takenTypes={takenTypes} idPrefix="arm" />
+          </fieldset>
 
-            <div className="arm-form-grid">
-              <div className="arm-form-grid__full">
-                <label className="ob-form-label">
-                  Full Name <span className="ob-required">*</span>
-                </label>
-                <Field
-                  value={form.name}
-                  onChange={(e) => set("name", e.target.value)}
-                  placeholder="e.g. Ramesh Kumar"
-                />
-              </div>
-              <div>
-                <label className="ob-form-label">
-                  Phone <span className="ob-required">*</span>
-                </label>
-                <Field
-                  value={form.phone}
-                  onChange={(e) => { set("phone", e.target.value); setFieldErrors((p) => ({ ...p, phone: undefined })); }}
-                  placeholder="+91 98765 43210"
-                  error={fieldErrors.phone}
-                />
-              </div>
-              <div>
-                <label className="ob-form-label">Email</label>
-                <Field
-                  value={form.email}
-                  onChange={(e) => { set("email", e.target.value); setFieldErrors((p) => ({ ...p, email: undefined })); }}
-                  placeholder="email@example.com"
-                  error={fieldErrors.email}
-                />
-              </div>
-              <div>
-                <label className="ob-form-label">Aadhar</label>
-                <Field
-                  value={form.aadhar_number}
-                  onChange={(e) => set("aadhar_number", e.target.value)}
-                  placeholder="XXXX XXXX XXXX"
-                />
-              </div>
-              <div>
-                <label className="ob-form-label">Resident Type</label>
-                <select
-                  value={form.resident_type}
-                  onChange={(e) => set("resident_type", e.target.value)}
-                  className="ob-field-input ob-field-input--select"
-                >
-                  <option value="OWNER">Owner</option>
-                  <option value="TENANT">Tenant</option>
-                </select>
-              </div>
-              <div>
-                <label className="ob-form-label">BHK</label>
-                <select
-                  value={form.bhk}
-                  onChange={(e) => set("bhk", e.target.value)}
-                  className="ob-field-input ob-field-input--select"
-                >
-                  <option value="">— Select —</option>
-                  {BHK_OPTIONS.map((b) => <option key={b} value={b}>{b}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="ob-form-label">Preferred Contact</label>
-                <select
-                  value={form.preferred_contact}
-                  onChange={(e) => set("preferred_contact", e.target.value)}
-                  className="ob-field-input ob-field-input--select"
-                >
-                  {CONTACT_OPTIONS.map((c) => (
-                    <option key={c.value} value={c.value}>{c.emoji} {c.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="ob-form-label">Family Members</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.family_members}
-                  onChange={(e) => set("family_members", Number(e.target.value))}
-                  className="ob-field-input"
-                />
-              </div>
-            </div>
-          </div>
+          <FormError message={formError} />
+        </form>
 
-          {err && (
-            <div className="arm-error-box">
-              <Icon iconName="ErrorBadge" styles={{ root: { fontSize: 14 } }} />
-              {err}
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="ob-modal-footer">
-          <button onClick={onClose} className="arm-cancel-btn">Cancel</button>
-          <button
-            onClick={handleSubmit}
-            className={`arm-submit-btn${canSubmit ? " arm-submit-btn--enabled" : ""}`}
-          >
-            {editMode ? "Save Changes →" : "Add Resident →"}
-          </button>
-        </div>
-      </div>
-    </div>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="add-resident-form">{editMode ? "Save changes" : "Add resident"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

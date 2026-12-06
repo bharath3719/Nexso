@@ -475,6 +475,8 @@ export const api = {
     polls: {
       list: ()                 => get('/api/resident/polls'),
       vote: (id, option_index) => post(`/api/resident/polls/${id}/vote`, { option_index }),
+      /** Final tally of a closed poll (403 poll_still_open while it's open). */
+      results: (id)            => get(`/api/resident/polls/${id}/results`),
     },
 
     maintenance: {

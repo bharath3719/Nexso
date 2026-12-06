@@ -2,48 +2,89 @@
  * SecretaryProfile.jsx
  * ─────────────────────
  * Secretary's own profile: society details, payment settings (the society's
- * collection UPI ID — set once, changed rarely), change password, sign out.
+ * collection UPI ID, set once and changed rarely), change password, sign out.
  */
 
-import React, { useEffect, useState } from "react";
+import * as React from "react";
 import {
-  Text, TextField, PrimaryButton, DefaultButton,
-  MessageBar, MessageBarType, Spinner,
-} from "@fluentui/react";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { UpiSetupModal } from "../../components/maintenance/UpiSetupModal.jsx";
-import { api } from "../../services/api.js";
-import { T } from "../../styles/typography.js";
-import "../../styles/SecretaryLayout.css";
-import "../../styles/Maintenance.css";
+  CircleAlert, CircleCheck, CreditCard, LoaderCircle, LogOut, Pencil, X,
+} from "lucide-react";
+import { cn } from "cn";
 
-function InfoRow({ label, value }) {
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Field, FormError } from "@/components/blocks/Field";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { UpiSetupModal } from "@/components/maintenance/UpiSetupModal";
+import { api } from "@/services/api";
+
+const EMPTY_PW = { currentPassword: "", newPassword: "", confirm: "" };
+
+function InfoList({ rows }) {
   return (
-    <div className="sec-info-row">
-      <div className="sec-info-row__label">{label}</div>
-      <div className="sec-info-row__value">{value || "—"}</div>
+    <dl className="divide-y">
+      {rows.map(([label, value]) => (
+        <div key={label} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[11rem_1fr] sm:gap-4">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="text-sm font-medium break-words text-foreground">{value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Notice({ ok, children, onDismiss }) {
+  const Icon = ok ? CircleCheck : CircleAlert;
+  return (
+    <div
+      role={ok ? "status" : "alert"}
+      className={cn(
+        "flex items-start gap-2 rounded-lg border px-3 py-2 text-sm",
+        ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-destructive/30 bg-destructive/5 text-destructive",
+      )}
+    >
+      <Icon className={cn("mt-0.5 size-4 shrink-0", ok ? "text-emerald-600" : "text-destructive")} aria-hidden="true" />
+      <p className="flex-1">{children}</p>
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} className="-m-1 rounded p-1 opacity-60 hover:opacity-100" aria-label="Dismiss">
+          <X className="size-3.5" />
+        </button>
+      )}
     </div>
   );
 }
 
+function SectionCard({ title, description, children }) {
+  return (
+    <Card className="gap-0 py-0">
+      <CardHeader className="border-b px-5 py-4 sm:px-6">
+        <CardTitle className="text-base">{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="px-5 py-5 sm:px-6">{children}</CardContent>
+    </Card>
+  );
+}
+
 export function SecretaryProfile({ onLogout }) {
-  const [account, setAccount]  = useState(null);
-  const [loading, setLoading]  = useState(true);
-  const [error,   setError]    = useState("");
+  const [account, setAccount] = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
 
   // Password change form
-  const [pwForm,    setPwForm]    = useState({ currentPassword: "", newPassword: "", confirm: "" });
-  const [pwError,   setPwError]   = useState("");
-  const [pwSuccess, setPwSuccess] = useState(false);
-  const [pwSaving,  setPwSaving]  = useState(false);
+  const [pwForm,    setPwForm]    = React.useState(EMPTY_PW);
+  const [pwError,   setPwError]   = React.useState("");
+  const [pwSuccess, setPwSuccess] = React.useState(false);
+  const [pwSaving,  setPwSaving]  = React.useState(false);
 
   // Payment settings (society-wide, not per-user)
-  const [config,    setConfig]    = useState(null);
-  const [showUpi,   setShowUpi]   = useState(false);
-  const [upiSaving, setUpiSaving] = useState(false);
-  const [upiNotice, setUpiNotice] = useState(null); // { ok: boolean, text: string }
+  const [config,    setConfig]    = React.useState(null);
+  const [showUpi,   setShowUpi]   = React.useState(false);
+  const [upiSaving, setUpiSaving] = React.useState(false);
+  const [upiNotice, setUpiNotice] = React.useState(null); // { ok: boolean, text: string }
 
-  useEffect(() => {
+  React.useEffect(() => {
     let cancelled = false;
     Promise.all([
       api.auth.me().catch(() => null),
@@ -83,20 +124,14 @@ export function SecretaryProfile({ onLogout }) {
     setPwError("");
     setPwSuccess(false);
 
-    if (pwForm.newPassword !== pwForm.confirm) {
-      setPwError("New passwords do not match.");
-      return;
-    }
-    if (pwForm.newPassword.length < 8) {
-      setPwError("Password must be at least 8 characters.");
-      return;
-    }
+    if (pwForm.newPassword !== pwForm.confirm) { setPwError("New passwords do not match."); return; }
+    if (pwForm.newPassword.length < 8)         { setPwError("Password must be at least 8 characters."); return; }
 
     setPwSaving(true);
     try {
       await api.auth.changePassword(pwForm.currentPassword, pwForm.newPassword);
       setPwSuccess(true);
-      setPwForm({ currentPassword: "", newPassword: "", confirm: "" });
+      setPwForm(EMPTY_PW);
     } catch (err) {
       setPwError(
         err.code === "current_password_wrong"
@@ -112,178 +147,130 @@ export function SecretaryProfile({ onLogout }) {
     }
   };
 
-  const mismatch = pwForm.confirm && pwForm.newPassword !== pwForm.confirm;
+  const setPw = (key) => (e) => setPwForm((f) => ({ ...f, [key]: e.target.value }));
+  const mismatch = Boolean(pwForm.confirm && pwForm.newPassword !== pwForm.confirm);
+
+  if (loading) {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        <PageHeader title="My profile" description="Society details, payment settings and your account." />
+        {Array.from({ length: 3 }, (_, i) => (
+          <Card key={i} className="gap-3 p-6">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+          </Card>
+        ))}
+      </div>
+    );
+  }
 
   return (
-    <div className="sec-page">
-      <PageHeader title="My Profile" subtitle="Society details, payment settings, and your account" />
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <PageHeader
+        title="My profile"
+        description="Society details, payment settings and your account."
+        actions={
+          <Button variant="outline" onClick={onLogout}>
+            <LogOut aria-hidden="true" />
+            Sign out
+          </Button>
+        }
+      />
 
-      {loading ? (
-        <Spinner label="Loading profile…" />
-      ) : (
-        <>
-          {/* Society details */}
-          <div className="sec-card">
-            <div className="sec-card-header">
-              <Text styles={T.sectionHeader}>
-                Society Details
-              </Text>
-            </div>
-            <div className="sec-card-body--padded">
-              <InfoRow label="Society Name"   value={account?.society_name}  />
-              <InfoRow label="Building ID"    value={account?.building_id}   />
-              <InfoRow label="Address"        value={account?.address}       />
-              <InfoRow label="Society Type"   value={account?.society_type}  />
-              <InfoRow label="Your Username"  value={account?.username}      />
-              <InfoRow label="Last Login"     value={
-                account?.last_login
-                  ? new Date(account.last_login).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
-                  : "—"
-              } />
-            </div>
-          </div>
+      <SectionCard title="Society details">
+        <InfoList
+          rows={[
+            ["Society name",  account?.society_name],
+            ["Building ID",   account?.building_id],
+            ["Address",       account?.address],
+            ["Society type",  account?.society_type],
+            ["Your username", account?.username],
+            ["Last sign-in",  account?.last_login
+              ? new Date(account.last_login).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+              : null],
+          ]}
+        />
+      </SectionCard>
 
-          {/* Payment settings — set once, changed rarely */}
-          <div className="sec-card">
-            <div className="sec-card-header">
-              <Text styles={T.sectionHeader}>
-                Payment Settings
-              </Text>
-            </div>
-            <div className="sec-card-body--padded">
-              {upiNotice && (
-                <MessageBar
-                  messageBarType={upiNotice.ok ? MessageBarType.success : MessageBarType.error}
-                  onDismiss={() => setUpiNotice(null)}
-                  style={{ marginBottom: 12 }}
-                >
-                  {upiNotice.text}
-                </MessageBar>
-              )}
-
-              <div style={{ fontSize: 13, color: "#475569", lineHeight: 1.6, marginBottom: 14 }}>
-                The UPI ID residents' maintenance payments are collected into. It appears
-                on every bill, WhatsApp reminder and pay link.
-              </div>
-
-              {config?.maintenance_upi_id ? (
-                <>
-                  <InfoRow label="Collection UPI ID" value={config.maintenance_upi_id} />
-                  <InfoRow label="Payee Name" value={config.maintenance_payee_name || config.name} />
-                  <div style={{ marginTop: 14 }}>
-                    <DefaultButton
-                      text="Change UPI ID"
-                      iconProps={{ iconName: "Edit" }}
-                      onClick={() => setShowUpi(true)}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "14px 16px" }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "#92400e", marginBottom: 4 }}>
-                    No UPI ID set up yet
-                  </div>
-                  <div style={{ fontSize: 12.5, color: "#a16207", lineHeight: 1.6, marginBottom: 12 }}>
-                    Until you add one, residents can't pay maintenance online — bills and
-                    reminders go out without a payment option.
-                  </div>
-                  <PrimaryButton
-                    text="Set up UPI ID"
-                    iconProps={{ iconName: "PaymentCard" }}
-                    onClick={() => setShowUpi(true)}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Change password */}
-          <div className="sec-card">
-            <div className="sec-card-header">
-              <Text styles={T.sectionHeader}>
-                Change Password
-              </Text>
-            </div>
-            <div className="sec-card-body--form">
-              {pwSuccess && (
-                <MessageBar messageBarType={MessageBarType.success} style={{ marginBottom: 12 }}>
-                  Password changed successfully.
-                </MessageBar>
-              )}
-              {pwError && (
-                <MessageBar messageBarType={MessageBarType.error} style={{ marginBottom: 12 }}>
-                  {pwError}
-                </MessageBar>
-              )}
-              <form onSubmit={handlePasswordChange}>
-                <div className="sec-form-col sec-form-col--narrow">
-                  <TextField
-                    label="Current Password"
-                    type="password"
-                    value={pwForm.currentPassword}
-                    onChange={(_, v) => setPwForm((f) => ({ ...f, currentPassword: v || "" }))}
-                    required
-                    disabled={pwSaving}
-                  />
-                  <TextField
-                    label="New Password"
-                    type="password"
-                    description="Minimum 8 characters"
-                    value={pwForm.newPassword}
-                    onChange={(_, v) => setPwForm((f) => ({ ...f, newPassword: v || "" }))}
-                    required
-                    disabled={pwSaving}
-                  />
-                  <TextField
-                    label="Confirm New Password"
-                    type="password"
-                    value={pwForm.confirm}
-                    onChange={(_, v) => setPwForm((f) => ({ ...f, confirm: v || "" }))}
-                    errorMessage={mismatch ? "Passwords do not match" : ""}
-                    required
-                    disabled={pwSaving}
-                  />
-                  <div className="sec-form-row">
-                    {pwSaving
-                      ? <Spinner label="Saving…" />
-                      : (
-                        <>
-                          <PrimaryButton type="submit" text="Update Password" disabled={mismatch} />
-                          <DefaultButton
-                            type="button"
-                            text="Clear"
-                            onClick={() => { setPwForm({ currentPassword: "", newPassword: "", confirm: "" }); setPwError(""); setPwSuccess(false); }}
-                          />
-                        </>
-                      )
-                    }
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          {/* Sign out */}
-          <div>
-            <DefaultButton
-              text="Sign Out"
-              iconProps={{ iconName: "SignOut" }}
-              onClick={onLogout}
-              styles={{ root: { borderColor: "#e2e8f0" } }}
-            />
-          </div>
-
-          {showUpi && (
-            <UpiSetupModal
-              currentUpiId={config?.maintenance_upi_id || ""}
-              currentPayeeName={config?.maintenance_payee_name || ""}
-              societyName={config?.name || account?.society_name || ""}
-              saving={upiSaving}
-              onSave={handleSaveUpi}
-              onClose={() => setShowUpi(false)}
-            />
+      <SectionCard
+        title="Payment settings"
+        description="The UPI ID residents' maintenance payments are collected into. It appears on every bill, WhatsApp reminder and pay link."
+      >
+        <div className="grid gap-4">
+          {upiNotice && (
+            <Notice ok={upiNotice.ok} onDismiss={() => setUpiNotice(null)}>{upiNotice.text}</Notice>
           )}
-        </>
+
+          {config?.maintenance_upi_id ? (
+            <>
+              <InfoList
+                rows={[
+                  ["Collection UPI ID", <span className="font-mono">{config.maintenance_upi_id}</span>],
+                  ["Payee name",        config.maintenance_payee_name || config.name],
+                ]}
+              />
+              <div>
+                <Button variant="outline" onClick={() => setShowUpi(true)}>
+                  <Pencil aria-hidden="true" />
+                  Change UPI ID
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="text-sm font-semibold text-amber-900">No UPI ID set up yet</p>
+              <p className="mt-1 text-sm text-amber-800">
+                Until you add one, residents can't pay maintenance online. Bills and reminders go out without a payment option.
+              </p>
+              <Button className="mt-3" onClick={() => setShowUpi(true)}>
+                <CreditCard aria-hidden="true" />
+                Set up UPI ID
+              </Button>
+            </div>
+          )}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Change password">
+        <form onSubmit={handlePasswordChange} className="grid max-w-sm gap-4">
+          {pwSuccess && <Notice ok>Password changed successfully.</Notice>}
+          <FormError message={pwError} />
+          <Field label="Current password" htmlFor="pw-current" required>
+            <Input id="pw-current" type="password" autoComplete="current-password" value={pwForm.currentPassword} onChange={setPw("currentPassword")} required disabled={pwSaving} />
+          </Field>
+          <Field label="New password" htmlFor="pw-new" required hint="At least 8 characters.">
+            <Input id="pw-new" type="password" autoComplete="new-password" value={pwForm.newPassword} onChange={setPw("newPassword")} required disabled={pwSaving} />
+          </Field>
+          <Field label="Confirm new password" htmlFor="pw-confirm" required error={mismatch ? "Passwords do not match." : null}>
+            <Input id="pw-confirm" type="password" autoComplete="new-password" value={pwForm.confirm} onChange={setPw("confirm")} required disabled={pwSaving} aria-invalid={mismatch || undefined} />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={pwSaving || mismatch}>
+              {pwSaving && <LoaderCircle className="animate-spin" />}
+              {pwSaving ? "Saving…" : "Update password"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pwSaving}
+              onClick={() => { setPwForm(EMPTY_PW); setPwError(""); setPwSuccess(false); }}
+            >
+              Clear
+            </Button>
+          </div>
+        </form>
+      </SectionCard>
+
+      {showUpi && (
+        <UpiSetupModal
+          currentUpiId={config?.maintenance_upi_id || ""}
+          currentPayeeName={config?.maintenance_payee_name || ""}
+          societyName={config?.name || account?.society_name || ""}
+          saving={upiSaving}
+          onSave={handleSaveUpi}
+          onClose={() => setShowUpi(false)}
+        />
       )}
     </div>
   );

@@ -15,10 +15,19 @@
  *
  * Clearing the ID is a separate, explicitly-confirmed action rather than
  * "save an empty box", because an empty box is almost always a slip.
+ *
+ * Mounted only while open (the callers render it conditionally). Used by the
+ * secretary Maintenance and Profile pages and by the admin Maintenance page.
  */
+import * as React from "react";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
 
-import React, { useMemo, useState } from "react";
-import { DefaultButton, PrimaryButton, TextField, Icon } from "@fluentui/react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Field } from "@/components/blocks/Field";
 
 /** Mirrors isValidVpa() in backend/src/services/upiService.js. */
 const VPA_RE = /^[\w.\-]{2,64}@[a-zA-Z]{2,64}$/;
@@ -29,10 +38,10 @@ export function isValidUpiId(value) {
 
 function upiError(raw) {
   const value = String(raw || "").trim();
-  if (!value)             return "Enter the society's UPI ID.";
+  if (!value)               return "Enter the society's UPI ID.";
   if (!value.includes("@")) return "A UPI ID looks like name@bank — the @ is missing.";
-  if (/\s/.test(value))   return "A UPI ID cannot contain spaces.";
-  if (!VPA_RE.test(value)) return "That doesn't look like a valid UPI ID. Example: greenwood.soc@okicici";
+  if (/\s/.test(value))     return "A UPI ID cannot contain spaces.";
+  if (!VPA_RE.test(value))  return "That doesn't look like a valid UPI ID. Example: greenwood.soc@okicici";
   return "";
 }
 
@@ -47,10 +56,10 @@ export function UpiSetupModal({
   onSave,
   onClose,
 }) {
-  const [step,  setStep]  = useState("edit"); // 'edit' | 'review' | 'remove'
-  const [upi,   setUpi]   = useState(currentUpiId || "");
-  const [payee, setPayee] = useState(currentPayeeName || "");
-  const [touched, setTouched] = useState(false);
+  const [step,    setStep]    = React.useState("edit"); // 'edit' | 'review' | 'remove'
+  const [upi,     setUpi]     = React.useState(currentUpiId || "");
+  const [payee,   setPayee]   = React.useState(currentPayeeName || "");
+  const [touched, setTouched] = React.useState(false);
 
   const trimmedUpi   = upi.trim();
   const trimmedPayee = payee.trim();
@@ -58,163 +67,153 @@ export function UpiSetupModal({
   const changed      = trimmedUpi !== (currentUpiId || "").trim()
                     || (allowPayeeName && trimmedPayee !== (currentPayeeName || "").trim());
   const canContinue  = !error && changed && !saving;
-
-  const displayPayee = useMemo(
-    () => trimmedPayee || societyName || "Society",
-    [trimmedPayee, societyName],
-  );
+  const displayPayee = trimmedPayee || societyName || "Society";
 
   const commit = (payload) => { if (!saving) onSave(payload); };
 
+  const title = step === "remove"
+    ? "Remove UPI ID"
+    : currentUpiId ? "Change collection UPI ID" : "Set up collection UPI ID";
+
   return (
-    <div className="maint-modal-overlay" onClick={saving ? undefined : onClose}>
-      <div className="maint-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <div className="maint-modal-header">
-          <div>
-            <div className="maint-modal-title">
-              {step === "remove"
-                ? "Remove UPI ID"
-                : currentUpiId ? "Change collection UPI ID" : "Set up collection UPI ID"}
-            </div>
-            <div className="maint-modal-subtitle">
-              {step === "review"
-                ? "Check this carefully before saving"
-                : "Where residents' maintenance payments are sent"}
-            </div>
-          </div>
-          <button className="maint-modal-close" onClick={onClose} disabled={saving}>✕</button>
-        </div>
+    <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {step === "review" ? "Check this carefully before saving." : "Where residents' maintenance payments are sent."}
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* ── Step 1: edit ─────────────────────────────────────────────────── */}
+        {/* ── Step 1: edit ───────────────────────────────────────────────── */}
         {step === "edit" && (
-          <>
-            <div className="maint-modal-body">
-              <p style={{ fontSize: 13, color: "#475569", margin: "0 0 16px", lineHeight: 1.6 }}>
-                Set this once. It appears on every bill, reminder and pay link, and it's
-                the account residents' money actually goes to — so double-check it against
-                your society's bank passbook or UPI app.
-              </p>
-
-              <TextField
-                label="Society UPI ID"
-                required
+          <form
+            id="upi-form"
+            className="grid gap-4"
+            onSubmit={(e) => { e.preventDefault(); setTouched(true); if (canContinue) setStep("review"); }}
+          >
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Set this once. It appears on every bill, reminder and pay link, and it's the account
+              residents' money actually goes to, so double-check it against your society's bank
+              passbook or UPI app.
+            </p>
+            <Field label="Society UPI ID" htmlFor="upi-id" required error={touched ? error : null}>
+              <Input
+                id="upi-id"
+                className="font-mono"
                 placeholder="greenwood.soc@okicici"
                 value={upi}
-                onChange={(_, v) => { setUpi(v || ""); setTouched(true); }}
+                onChange={(e) => { setUpi(e.target.value); setTouched(true); }}
                 onBlur={() => setTouched(true)}
-                errorMessage={touched ? error : ""}
+                aria-invalid={(touched && !!error) || undefined}
                 disabled={saving}
+                autoComplete="off"
+                spellCheck={false}
                 autoFocus
               />
-
-              {allowPayeeName && (
-                <div style={{ marginTop: 14 }}>
-                  <TextField
-                    label="Payee name (optional)"
-                    placeholder={societyName || "Shown in the resident's UPI app"}
-                    description="What residents see as the payee. Defaults to your society name."
-                    value={payee}
-                    onChange={(_, v) => setPayee(v || "")}
-                    disabled={saving}
-                    maxLength={50}
-                  />
-                </div>
-              )}
-
-              {currentUpiId && (
-                <div style={{ marginTop: 16, fontSize: 12, color: "#64748b" }}>
-                  Currently collecting to <strong style={{ color: "#334155" }}>{currentUpiId}</strong>.{" "}
-                  <button
-                    type="button"
-                    onClick={() => setStep("remove")}
-                    disabled={saving}
-                    style={{ background: "none", border: "none", padding: 0, color: "#dc2626", fontSize: 12, cursor: "pointer", textDecoration: "underline" }}
-                  >
-                    Remove it
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="maint-modal-footer">
-              <DefaultButton text="Cancel" onClick={onClose} disabled={saving} styles={{ root: { height: 32 } }} />
-              <PrimaryButton
-                text="Review"
-                onClick={() => { setTouched(true); if (canContinue) setStep("review"); }}
-                disabled={!canContinue}
-                styles={{ root: { height: 32 } }}
-              />
-            </div>
-          </>
+            </Field>
+            {allowPayeeName && (
+              <Field
+                label="Payee name"
+                htmlFor="upi-payee"
+                hint="Optional. What residents see as the payee. Defaults to your society name."
+              >
+                <Input
+                  id="upi-payee"
+                  placeholder={societyName || "Shown in the resident's UPI app"}
+                  value={payee}
+                  onChange={(e) => setPayee(e.target.value)}
+                  disabled={saving}
+                  maxLength={50}
+                />
+              </Field>
+            )}
+            {currentUpiId && (
+              <p className="text-xs text-muted-foreground">
+                Currently collecting to <strong className="font-mono font-medium text-foreground">{currentUpiId}</strong>.{" "}
+                <button
+                  type="button"
+                  onClick={() => setStep("remove")}
+                  disabled={saving}
+                  className="font-medium text-destructive underline underline-offset-2 hover:no-underline"
+                >
+                  Remove it
+                </button>
+              </p>
+            )}
+          </form>
         )}
 
-        {/* ── Step 2: review ───────────────────────────────────────────────── */}
+        {/* ── Step 2: review ─────────────────────────────────────────────── */}
         {step === "review" && (
-          <>
-            <div className="maint-modal-body">
-              <div style={{ background: "#fef3c7", border: "1px solid #f59e0b", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 12.5, color: "#92400e", lineHeight: 1.6 }}>
-                <Icon iconName="Warning" style={{ marginRight: 6 }} />
-                Every maintenance payment from now on goes to this ID. Nexso cannot recover
-                money sent to a wrong UPI ID.
-              </div>
-
-              <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }}>
-                <div style={{ background: "#f8fafc", padding: "8px 14px", fontSize: 11, fontWeight: 700, color: "#64748b", letterSpacing: 0.3, textTransform: "uppercase" }}>
-                  What the resident will see
+          <div className="grid gap-4">
+            <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
+              <p>Every maintenance payment from now on goes to this ID. Nexso cannot recover money sent to a wrong UPI ID.</p>
+            </div>
+            <div className="overflow-hidden rounded-lg border">
+              <p className="bg-muted/60 px-4 py-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                What the resident will see
+              </p>
+              <div className="grid gap-3 p-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">Paying to</p>
+                  <p className="text-base font-semibold text-foreground">{displayPayee}</p>
                 </div>
-                <div style={{ padding: "14px" }}>
-                  <div style={{ fontSize: 11, color: "#64748b", marginBottom: 2 }}>Paying to</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>{displayPayee}</div>
-                  <div style={{ fontSize: 11, color: "#64748b", marginBottom: 2 }}>UPI ID</div>
-                  <div style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 16, fontWeight: 700, color: "#1d4ed8", wordBreak: "break-all" }}>
-                    {trimmedUpi}
-                  </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">UPI ID</p>
+                  <p className="font-mono text-base font-semibold break-all text-brand-navy">{trimmedUpi}</p>
                 </div>
               </div>
-
-              {currentUpiId && currentUpiId.trim() !== trimmedUpi && (
-                <div style={{ marginTop: 12, fontSize: 12, color: "#64748b" }}>
-                  Replaces <span style={{ textDecoration: "line-through" }}>{currentUpiId}</span>
-                </div>
-              )}
             </div>
-            <div className="maint-modal-footer">
-              <DefaultButton text="Back" onClick={() => setStep("edit")} disabled={saving} styles={{ root: { height: 32 } }} />
-              <PrimaryButton
-                text={saving ? "Saving…" : "Yes, this is correct"}
-                onClick={() => commit(allowPayeeName
-                  ? { maintenance_upi_id: trimmedUpi, maintenance_payee_name: trimmedPayee }
-                  : { maintenance_upi_id: trimmedUpi })}
-                disabled={saving}
-                styles={{ root: { height: 32 } }}
-              />
-            </div>
-          </>
+            {currentUpiId && currentUpiId.trim() !== trimmedUpi && (
+              <p className="text-xs text-muted-foreground">
+                Replaces <span className="font-mono line-through">{currentUpiId}</span>
+              </p>
+            )}
+          </div>
         )}
 
-        {/* ── Remove ───────────────────────────────────────────────────────── */}
+        {/* ── Remove ─────────────────────────────────────────────────────── */}
         {step === "remove" && (
-          <>
-            <div className="maint-modal-body">
-              <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.6, margin: 0 }}>
-                Remove <strong>{currentUpiId}</strong>?
-              </p>
-              <p style={{ fontSize: 12.5, color: "#64748b", lineHeight: 1.6, marginBottom: 0 }}>
-                Bills and reminders will go out without a payment option, and residents
-                won't be able to pay online until you set a new UPI ID.
-              </p>
-            </div>
-            <div className="maint-modal-footer">
-              <DefaultButton text="Back" onClick={() => setStep("edit")} disabled={saving} styles={{ root: { height: 32 } }} />
-              <DefaultButton
-                text={saving ? "Removing…" : "Remove UPI ID"}
-                onClick={() => commit({ maintenance_upi_id: "" })}
-                disabled={saving}
-                styles={{ root: { height: 32, background: "#dc2626", borderColor: "#dc2626", color: "#fff" } }}
-              />
-            </div>
-          </>
+          <div className="grid gap-2 text-sm">
+            <p className="text-foreground">Remove <strong className="font-mono">{currentUpiId}</strong>?</p>
+            <p className="text-muted-foreground">
+              Bills and reminders will go out without a payment option, and residents won't be able
+              to pay online until you set a new UPI ID.
+            </p>
+          </div>
         )}
-      </div>
-    </div>
+
+        <DialogFooter>
+          {step === "edit" ? (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+              <Button type="submit" form="upi-form" disabled={!canContinue}>Review</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => setStep("edit")} disabled={saving}>Back</Button>
+              {step === "review" ? (
+                <Button
+                  onClick={() => commit(allowPayeeName
+                    ? { maintenance_upi_id: trimmedUpi, maintenance_payee_name: trimmedPayee }
+                    : { maintenance_upi_id: trimmedUpi })}
+                  disabled={saving}
+                >
+                  {saving && <LoaderCircle className="animate-spin" />}
+                  {saving ? "Saving…" : "Yes, this is correct"}
+                </Button>
+              ) : (
+                <Button variant="destructive" onClick={() => commit({ maintenance_upi_id: "" })} disabled={saving}>
+                  {saving && <LoaderCircle className="animate-spin" />}
+                  {saving ? "Removing…" : "Remove UPI ID"}
+                </Button>
+              )}
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

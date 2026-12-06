@@ -1,240 +1,169 @@
-import React, { useState } from "react";
-import { Icon } from "@fluentui/react";
-import "../../styles/onboardingModals.css";
+/**
+ * StructurePreviewModal.jsx: every tower, floor and unit at a glance, with
+ * which units have a resident. Clicking an empty unit calls
+ * onUnitClick(towerIdx, floorIdx, unitNumber) so the caller can add one there.
+ *
+ * Speaks the wizard's shape: towers hold plain unit-number strings, and
+ * residents carry (tower_idx, unit_number). SocietyDetail flattens its data
+ * into the same shape. Mounted only while open.
+ */
 
-// Tower colours cycled by index — [accent, tint-bg]
-const TOWER_COLORS = [
-  ["#3b82f6", "#eff6ff"],
-  ["#8b5cf6", "#f5f3ff"],
-  ["#10b981", "#ecfdf5"],
-  ["#f59e0b", "#fffbeb"],
-  ["#ef4444", "#fef2f2"],
-  ["#06b6d4", "#ecfeff"],
-];
+import * as React from "react";
+import { ChevronDown, CircleCheck, House, Plus, TriangleAlert, UserRound } from "lucide-react";
+import { cn } from "cn";
 
-const STATS_CONFIG = [
-  { label: "Total Units", icon: "Home"                    },
-  { label: "Assigned",    icon: "Accept"                  },
-  { label: "Remaining",   icon: null /* resolved below */ },
-  { label: "Towers",      icon: "BuildingEnterpriseCheck" },
-];
-
-// ─── StructurePreviewModal ────────────────────────────────────────────────────
-// Read-only grid of all towers, floors, and units showing resident assignment
-// coverage. Clicking an empty unit fires onUnitClick(towerIdx, floorIdx, unit)
-// to open AddResidentModal pre-filled.
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 
 export function StructurePreviewModal({ towers, residents, onClose, onUnitClick }) {
-  // Key by "towerIdx:unit_number" so the same unit in different towers stays separate
-  const assignedUnits  = new Set(residents.map((r) => `${r.tower_idx}:${r.unit_number}`));
-  const residentByUnit = {};
-  residents.forEach((r) => { residentByUnit[`${r.tower_idx}:${r.unit_number}`] = r; });
+  // Keyed by "towerIdx:unit" so the same number in two towers stays separate.
+  const residentByUnit = React.useMemo(() => {
+    const m = {};
+    residents.forEach((r) => { m[`${r.tower_idx}:${r.unit_number}`] = r; });
+    return m;
+  }, [residents]);
+  const filled = (ti, u) => !!residentByUnit[`${ti}:${u}`];
 
   const totalUnits = towers.reduce((s, t) => s + t.floors.reduce((fs, f) => fs + f.units.length, 0), 0);
-
-  // Count distinct *units* that have at least one resident — not residents.
-  // Iterating the structure (not the residents array) avoids double-counting
-  // units that have multiple residents (e.g. owner + tenant on the same unit).
   const filledUnits = towers.reduce(
-    (sum, tower, ti) =>
-      sum +
-      tower.floors.reduce(
-        (fsum, floor) =>
-          fsum + floor.units.filter((u) => assignedUnits.has(`${ti}:${u}`)).length,
-        0,
-      ),
+    (sum, t, ti) => sum + t.floors.reduce((fs, f) => fs + f.units.filter((u) => filled(ti, u)).length, 0),
     0,
   );
-
   const remaining = totalUnits - filledUnits;
+  const coverage = totalUnits ? Math.round((filledUnits / totalUnits) * 100) : 0;
 
-  const [expandedTowers, setExpandedTowers] = useState(() => towers.map(() => true));
-  const toggleTower = (i) => setExpandedTowers((p) => p.map((v, idx) => (idx === i ? !v : v)));
+  const [open, setOpen] = React.useState(() => towers.map(() => true));
+  const toggle = (i) => setOpen((p) => p.map((v, idx) => (idx === i ? !v : v)));
 
-  const coveragePct = totalUnits > 0 ? Math.round((filledUnits / totalUnits) * 100) : 0;
-
-  // Build stat rows dynamically so colours/icons stay co-located with data
   const stats = [
-    { ...STATS_CONFIG[0], value: totalUnits,    color: "#3b82f6" },
-    { ...STATS_CONFIG[1], value: filledUnits,   color: "#10b981" },
-    { label: "Remaining", value: remaining,
-      color: remaining > 0 ? "#f59e0b" : "#10b981",
-      icon:  remaining > 0 ? "Warning" : "Accept" },
-    { ...STATS_CONFIG[3], value: towers.length, color: "#8b5cf6" },
+    { label: "Units",     value: totalUnits,    icon: House },
+    { label: "Assigned",  value: filledUnits,   icon: CircleCheck, tone: "text-emerald-600" },
+    { label: "Empty",     value: remaining,     icon: remaining ? TriangleAlert : CircleCheck, tone: remaining ? "text-amber-600" : "text-emerald-600" },
+    { label: "Towers",    value: towers.length, icon: House },
   ];
 
   return (
-    <div className="spm-overlay">
-      <div className="spm-container">
-
-        {/* Header */}
-        <div className="spm-header">
-          <div className="spm-header-inner">
-            <div className="spm-icon-wrap">
-              <Icon iconName="View" styles={{ root: { color: "#93c5fd", fontSize: 20 } }} />
-            </div>
-            <div>
-              <div className="spm-title">Structure Overview</div>
-              <div className="spm-subtitle">
-                {towers.length} tower{towers.length !== 1 ? "s" : ""} · {totalUnits} units total
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-3xl">
+        <DialogHeader className="gap-4 border-b p-6 pr-12">
+          <div>
+            <DialogTitle>Structure overview</DialogTitle>
+            <DialogDescription>
+              {towers.length} {towers.length === 1 ? "tower" : "towers"} · {totalUnits} units. Click an empty unit to add a resident there.
+            </DialogDescription>
+          </div>
+          <dl className="grid grid-cols-4 divide-x rounded-lg border">
+            {stats.map((s) => (
+              <div key={s.label} className="px-3 py-2">
+                <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <s.icon className={cn("size-3.5", s.tone)} aria-hidden="true" />
+                  {s.label}
+                </dt>
+                <dd className="text-lg font-semibold text-foreground tabular-nums">{s.value}</dd>
               </div>
+            ))}
+          </dl>
+          <div className="grid gap-1.5">
+            <div className="flex justify-between text-xs">
+              <span className="font-medium text-foreground/80">Resident coverage</span>
+              <span className="text-muted-foreground tabular-nums">{coverage}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={coverage} aria-valuemin={0} aria-valuemax={100} aria-label="Resident coverage">
+              {/* width is the runtime percentage */}
+              <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${coverage}%` }} />
             </div>
           </div>
-          <button onClick={onClose} className="ob-close-btn">×</button>
-        </div>
+        </DialogHeader>
 
-        {/* Stats bar */}
-        <div className="spm-stats-bar">
-          {stats.map((s, i) => (
-            <div key={s.label} className={`spm-stat-cell${i === stats.length - 1 ? " spm-stat-cell--last" : ""}`}>
-              <div className="spm-stat-top">
-                <Icon iconName={s.icon} styles={{ root: { fontSize: 13, color: s.color } }} />
-                {/* color is dynamic (per-stat accent) */}
-                <span className="spm-stat-value" style={{ color: s.color }}>{s.value}</span>
-              </div>
-              <div className="spm-stat-label">{s.label}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Progress bar */}
-        <div className="spm-progress-section">
-          <div className="spm-progress-header">
-            <span className="spm-progress-label">Resident Coverage</span>
-            <span className="spm-progress-pct">{coveragePct}%</span>
-          </div>
-          <div className="spm-progress-track">
-            {/* width is dynamic (runtime percentage) */}
-            <div className="spm-progress-fill" style={{ width: `${coveragePct}%` }} />
-          </div>
-        </div>
-
-        {/* Tower list */}
-        <div className="spm-tower-list">
+        <div className="grid content-start gap-3 overflow-y-auto p-6">
           {towers.length === 0 ? (
-            <div className="spm-empty">No towers defined yet.</div>
-          ) : (
-            towers.map((tower, ti) => {
-              const [tColor, tBg] = TOWER_COLORS[ti % TOWER_COLORS.length];
-              const towerUnits    = tower.floors.flatMap((f) => f.units);
-              const towerFilled   = towerUnits.filter((u) => assignedUnits.has(`${ti}:${u}`)).length;
-              const towerTotal    = towerUnits.length;
-              const isOpen        = expandedTowers[ti];
-              const towerCoverage = towerTotal > 0 ? (towerFilled / towerTotal) * 100 : 0;
+            <p className="py-8 text-center text-sm text-muted-foreground">No towers defined yet.</p>
+          ) : towers.map((tower, ti) => {
+            const all = tower.floors.flatMap((f) => f.units);
+            const done = all.filter((u) => filled(ti, u)).length;
+            return (
+              <section key={ti} className="overflow-hidden rounded-xl border">
+                <button
+                  type="button"
+                  onClick={() => toggle(ti)}
+                  aria-expanded={open[ti]}
+                  className="flex w-full items-center gap-3 bg-muted/40 px-4 py-3 text-left transition-colors hover:bg-muted/70"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-navy text-xs font-semibold text-brand-yellow">
+                    {tower.name.charAt(tower.name.length - 1)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">{tower.name}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {tower.floors.length} {tower.floors.length === 1 ? "floor" : "floors"} · {all.length} units
+                    </span>
+                  </span>
+                  <span className="hidden w-28 sm:block">
+                    <span className="block text-right text-xs font-medium text-foreground/80 tabular-nums">{done}/{all.length}</span>
+                    <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+                      <span className="block h-full rounded-full bg-brand-navy" style={{ width: `${all.length ? (done / all.length) * 100 : 0}%` }} />
+                    </span>
+                  </span>
+                  <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open[ti] && "rotate-180")} aria-hidden="true" />
+                </button>
 
-              return (
-                <div key={ti} className="spm-tower-card">
-                  {/* Tower header — background tint is dynamic per tower */}
-                  <button
-                    onClick={() => toggleTower(ti)}
-                    className="spm-tower-header-btn"
-                    style={{ background: tBg }}
-                  >
-                    <div className="spm-tower-header-left">
-                      {/* background colour is dynamic per tower */}
-                      <div className="spm-tower-avatar" style={{ background: tColor }}>
-                        {tower.name.charAt(tower.name.length - 1)}
-                      </div>
-                      <div className="spm-tower-info">
-                        <div className="spm-tower-name">{tower.name}</div>
-                        <div className="spm-tower-meta">
-                          {tower.floors.length} floor{tower.floors.length !== 1 ? "s" : ""} · {towerTotal} units
-                        </div>
-                      </div>
-                    </div>
-                    <div className="spm-tower-header-right">
-                      <div className="spm-tower-stats">
-                        {/* color is dynamic per tower */}
-                        <span className="spm-tower-filled-count" style={{ color: tColor }}>
-                          {towerFilled}/{towerTotal}
-                        </span>
-                        <div className="spm-tower-mini-track">
-                          {/* background and width are dynamic per tower */}
-                          <div
-                            className="spm-tower-mini-fill"
-                            style={{ background: tColor, width: `${towerCoverage}%` }}
-                          />
-                        </div>
-                      </div>
-                      <Icon
-                        iconName={isOpen ? "ChevronUp" : "ChevronDown"}
-                        styles={{ root: { color: "#94a3b8", fontSize: 12 } }}
-                      />
-                    </div>
-                  </button>
-
-                  {/* Floors */}
-                  {isOpen && (
-                    <div className="spm-floors-body">
-                      {tower.floors.map((floor, fi) => {
-                        const floorFilled = floor.units.filter((u) => assignedUnits.has(`${ti}:${u}`)).length;
-                        return (
-                          <div key={fi} className="spm-floor-item">
-                            {/* Floor label row */}
-                            <div className="spm-floor-label-row">
-                              <div className="spm-floor-label-chip">FLOOR {floor.floor_number}</div>
-                              <div className="spm-floor-assigned">
-                                {floorFilled}/{floor.units.length} assigned
-                              </div>
-                              <div className="spm-floor-divider" />
-                            </div>
-
-                            {/* Unit chips — CSS :hover handles the empty-unit hover state */}
-                            <div className="spm-units-row">
-                              {floor.units.length === 0 ? (
-                                <span className="spm-no-units">No units</span>
+                {open[ti] && (
+                  <div className="divide-y">
+                    {tower.floors.map((floor, fi) => {
+                      const floorDone = floor.units.filter((u) => filled(ti, u)).length;
+                      return (
+                        <div key={fi} className="grid gap-2 px-4 py-3">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Floor {floor.floor_number} · {floorDone}/{floor.units.length} assigned
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {floor.units.length === 0 && <span className="text-xs text-muted-foreground">No units</span>}
+                            {floor.units.map((u) => {
+                              const r = residentByUnit[`${ti}:${u}`];
+                              return r ? (
+                                <span
+                                  key={u}
+                                  title={[r.name, r.phone].filter(Boolean).join(" · ")}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-sm font-medium text-emerald-800 tabular-nums ring-1 ring-emerald-600/20 ring-inset"
+                                >
+                                  <UserRound className="size-3.5" aria-hidden="true" />
+                                  {u}
+                                </span>
                               ) : (
-                                floor.units.map((u, ui) => {
-                                  const filled = assignedUnits.has(`${ti}:${u}`);
-                                  const res    = residentByUnit[`${ti}:${u}`];
-                                  return (
-                                    <div
-                                      key={ui}
-                                      onClick={() => !filled && onUnitClick?.(ti, fi, u)}
-                                      title={filled ? `${res?.name} · ${res?.phone}` : "Click to assign resident"}
-                                      className={`spm-unit-chip${filled ? " spm-unit-chip--filled" : ""}`}
-                                    >
-                                      {filled ? (
-                                        <>
-                                          <span className="spm-unit-dot-filled">●</span>
-                                          <span>{u}</span>
-                                          <span className="spm-unit-check-filled">✓</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <span className="spm-unit-dot-empty">○</span>
-                                          <span>{u}</span>
-                                          <span className="spm-unit-plus-empty">+</span>
-                                        </>
-                                      )}
-                                    </div>
-                                  );
-                                })
-                              )}
-                            </div>
+                                <button
+                                  key={u}
+                                  type="button"
+                                  onClick={() => onUnitClick?.(ti, fi, u)}
+                                  title={`Add a resident to unit ${u}`}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-dashed px-2.5 text-sm font-medium text-foreground/70 tabular-nums transition-colors hover:border-brand-sky hover:bg-accent hover:text-brand-navy focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                >
+                                  <Plus className="size-3.5" aria-hidden="true" />
+                                  {u}
+                                </button>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
 
-        {/* Footer */}
-        <div className="spm-modal-footer-split">
-          <div className="spm-footer-text">
-            {remaining > 0 ? (
-              <><span className="spm-footer-remaining">{remaining} units</span> still need residents</>
-            ) : (
-              <span className="spm-footer-complete">✓ All units have residents assigned</span>
-            )}
-          </div>
-          <button onClick={onClose} className="arm-cancel-btn">Close</button>
-        </div>
-      </div>
-    </div>
+        <DialogFooter className="items-center border-t px-6 py-4 sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            {remaining > 0
+              ? <><strong className="font-semibold text-amber-700">{remaining} {remaining === 1 ? "unit" : "units"}</strong> still need a resident</>
+              : <span className="text-emerald-700">Every unit has a resident</span>}
+          </p>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

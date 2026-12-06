@@ -1,62 +1,65 @@
 import React from "react";
-import { Text } from "@fluentui/react";
-import nexsoLogo from "../../assets/logo.png";
-import { useShellState, ShellSidebar, SignOutButton } from "./LayoutShared.jsx";
+import {
+  Building2,
+  CalendarDays,
+  LayoutDashboard,
+  Megaphone,
+  ReceiptIndianRupee,
+  Send,
+  Ticket,
+  Users,
+  Vote,
+  Wallet,
+} from "lucide-react";
+import { AppShell, TOPBAR_BUTTON_CLASS } from "../shell/AppShell.jsx";
 import { GuideLauncher } from "../guide/GuideLauncher.jsx";
 import { RouteErrorBoundary } from "../shared/ErrorBoundary.jsx";
-import "../../styles/Layout.css";
-import "../../styles/SecretaryLayout.css";
+// The unmigrated secretary pages rely on the sec-* classes defined here.
 
-const secretaryNavLinks = [
-  { name: "Dashboard",      key: "sec-dashboard",    path: "/secretary",                  iconProps: { iconName: "Home"        } },
-  { name: "Residents",      key: "sec-residents",    path: "/secretary/residents",        iconProps: { iconName: "Group"       } },
-  { name: "Tickets",        key: "sec-tickets",      path: "/secretary/tickets",          iconProps: { iconName: "Ticket"      } },
-  { name: "Announcements",  key: "sec-announce",     path: "/secretary/announcements",    iconProps: { iconName: "Megaphone"   } },
-  { name: "Events",         key: "sec-events",       path: "/secretary/events",           iconProps: { iconName: "Calendar"    } },
-  { name: "Polls",          key: "sec-polls",        path: "/secretary/polls",            iconProps: { iconName: "BarChart4"   } },
-  { name: "Broadcast",      key: "sec-broadcast",    path: "/secretary/broadcast",        iconProps: { iconName: "Send"        } },
-  { name: "Finances",       key: "sec-expenses",     path: "/secretary/expenses",         iconProps: { iconName: "Money"       } },
-  { name: "Maintenance",    key: "sec-maintenance",  path: "/secretary/maintenance",      iconProps: { iconName: "PaymentCard" } },
-  { name: "My Profile",     key: "sec-profile",      path: "/secretary/profile",          iconProps: { iconName: "Contact"     } },
+const SECRETARY_NAV = [
+  {
+    items: [
+      { title: "Dashboard", path: "/secretary", icon: LayoutDashboard },
+    ],
+  },
+  {
+    label: "Community",
+    items: [
+      { title: "Residents",     path: "/secretary/residents",     icon: Users },
+      { title: "Tickets",       path: "/secretary/tickets",       icon: Ticket },
+      { title: "Announcements", path: "/secretary/announcements", icon: Megaphone },
+      { title: "Events",        path: "/secretary/events",        icon: CalendarDays },
+      { title: "Polls",         path: "/secretary/polls",         icon: Vote },
+      { title: "Broadcast",     path: "/secretary/broadcast",     icon: Send },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { title: "Finances",    path: "/secretary/expenses",    icon: Wallet },
+      { title: "Maintenance", path: "/secretary/maintenance", icon: ReceiptIndianRupee },
+    ],
+  },
+  {
+    // Reached from the footer account menu, not the sidebar.
+    items: [
+      { title: "My profile", path: "/secretary/profile", icon: Users, hidden: true },
+    ],
+  },
 ];
 
-export function SecretaryLayout({ children, societyName, onLogout }) {
-  const { collapsed, setCollapsed, headerRef, selectedKey, cssVars, navigate } = useShellState(secretaryNavLinks, "/secretary");
-
+export function SecretaryLayout({ children, societyName, username, onLogout }) {
   return (
-    <div className="layout-root" style={cssVars}>
-      <header ref={headerRef} className="layout-header">
-        <div className="layout-header-bar">
-          <div className="layout-logo" onClick={() => navigate("/secretary")}>
-            <img src={nexsoLogo} alt="Nexso" className="layout-logo-img" />
-          </div>
-
-          {societyName && !collapsed && (
-            <div className="secretary-header-society">
-              <Text styles={{ root: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: 500 } }}>
-                {societyName}
-              </Text>
-            </div>
-          )}
-
-          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", paddingRight: 8, gap: 8 }}>
-            <GuideLauncher role="SOCIETY_ADMIN" />
-            <div className="secretary-role-badge">Secretary</div>
-            <SignOutButton onLogout={onLogout} />
-          </div>
-        </div>
-      </header>
-
-      <div className="layout-body">
-        <ShellSidebar
-          navLinks={secretaryNavLinks}
-          collapsed={collapsed}
-          setCollapsed={setCollapsed}
-          selectedKey={selectedKey}
-          navigate={navigate}
-        />
-        <main className="layout-content"><RouteErrorBoundary>{children}</RouteErrorBoundary></main>
-      </div>
-    </div>
+    <AppShell
+      navGroups={SECRETARY_NAV}
+      rootPath="/secretary"
+      context={{ title: societyName || "My Society", subtitle: "Secretary portal", icon: Building2 }}
+      user={{ name: username || "Secretary", role: "Secretary" }}
+      profilePath="/secretary/profile"
+      onLogout={onLogout}
+      actions={<GuideLauncher role="SOCIETY_ADMIN" className={TOPBAR_BUTTON_CLASS} />}
+    >
+      <RouteErrorBoundary>{children}</RouteErrorBoundary>
+    </AppShell>
   );
 }

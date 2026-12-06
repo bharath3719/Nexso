@@ -3,9 +3,13 @@
  * ──────────────────
  * Domain constants and pure utility functions for the OnboardingNew flow.
  * No JSX, no side-effects — safe to import anywhere.
+ *
+ * SheetJS (`xlsx`, ~400 KB) is loaded on first use, so it stays out of the
+ * admin portal's bundle until someone imports or downloads a sheet. That is
+ * why parseXlsx and generateTemplateXlsx are async.
  */
 
-import * as XLSX from "xlsx";
+const loadXlsx = () => import("xlsx");
 
 // ─── Domain constants ─────────────────────────────────────────────────────────
 
@@ -91,7 +95,8 @@ export function countTotalUnits(towers) {
  * injected as the "tower" field on every row from that sheet.
  * Single-sheet workbooks (old format) are parsed as-is.
  */
-export function parseXlsx(arrayBuffer) {
+export async function parseXlsx(arrayBuffer) {
+  const XLSX = await loadXlsx();
   const wb = XLSX.read(arrayBuffer, { type: "array" });
   const allRows = [];
 
@@ -134,7 +139,8 @@ export function parseXlsx(arrayBuffer) {
  * NOTE: SheetJS CE (xlsx 0.18.x) does not support writing native Excel dropdown
  * validations; the Reference sheet serves as the in-file guide for valid values.
  */
-export function generateTemplateXlsx(towers) {
+export async function generateTemplateXlsx(towers) {
+  const XLSX = await loadXlsx();
   const SHEET_HEADERS = [
     "floor", "unit_number", "resident_name", "phone", "email",
     "type",  "aadhar_number", "bhk", "preferred_contact", "family_members",

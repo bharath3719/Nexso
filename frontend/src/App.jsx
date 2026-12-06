@@ -1,56 +1,10 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import React, { Suspense, lazy, useEffect, useState, useCallback } from "react";
+import { Route, Routes, useLocation } from "react-router-dom";
+import { LoaderCircle } from "lucide-react";
+
 import {
-  initializeIcons, ThemeProvider, Stack, Text,
-  MessageBar, MessageBarType, TextField, PrimaryButton, DefaultButton, Spinner,
-} from "@fluentui/react";
-
-import { navLinks }           from "./constants.js";
-import { shellTheme, loginScreenStyles } from "./theme.js";
-import { Layout }             from "./components/layout/Layout.jsx";
-import { Dashboard }          from "./pages/admin/Dashboard.jsx";
-import { UsersPage }          from "./pages/admin/Users.jsx";
-import { ComplaintsPage }     from "./pages/admin/Complaints.jsx";
-import { VendorsPage }        from "./pages/admin/Vendors.jsx";
-import { PaymentsPage }       from "./pages/admin/Payments.jsx";
-import { MaintenancePage }    from "./pages/admin/Maintenance.jsx";
-import { OnboardingPage }     from "./pages/admin/Onboarding.jsx";
-import { OnboardingNewPage }  from "./pages/admin/OnboardingNew.jsx";
-import { SocietyDetailPage }  from "./pages/admin/SocietyDetail.jsx";
-
-import { SecretaryLayout }         from "./components/layout/SecretaryLayout.jsx";
-import { SecretaryDashboard }      from "./pages/secretary/SecretaryDashboard.jsx";
-import { SecretaryResidents }      from "./pages/secretary/SecretaryResidents.jsx";
-import { SecretaryTickets }        from "./pages/secretary/SecretaryTickets.jsx";
-import { SecretaryProfile }        from "./pages/secretary/SecretaryProfile.jsx";
-import { SecretaryMaintenance }    from "./pages/secretary/SecretaryMaintenance.jsx";
-import { SecretaryAnnouncements }  from "./pages/secretary/SecretaryAnnouncements.jsx";
-import { SecretaryEvents }         from "./pages/secretary/SecretaryEvents.jsx";
-import { SecretaryPolls }          from "./pages/secretary/SecretaryPolls.jsx";
-import { SecretaryBroadcast }      from "./pages/secretary/SecretaryBroadcast.jsx";
-import { SecretaryExpenses }      from "./pages/secretary/SecretaryExpenses.jsx";
-
-import { ResidentLayout }          from "./components/layout/ResidentLayout.jsx";
-import { ResidentDashboard }       from "./pages/resident/ResidentDashboard.jsx";
-import { ResidentAnnouncements }   from "./pages/resident/ResidentAnnouncements.jsx";
-import { ResidentVisitorPasses }   from "./pages/resident/ResidentVisitorPasses.jsx";
-import { ResidentBilling }         from "./pages/resident/ResidentBilling.jsx";
-import { ResidentProfile }         from "./pages/resident/ResidentProfile.jsx";
-import { ResidentComplaints }      from "./pages/resident/ResidentComplaints.jsx";
-import { ResidentEvents }          from "./pages/resident/ResidentEvents.jsx";
-import { ResidentPolls }           from "./pages/resident/ResidentPolls.jsx";
-
-import { PublicPassPage }  from "./pages/public/PublicPassPage.jsx";
-import { GuardLogin }      from "./pages/guard/GuardLogin.jsx";
-import { GuardDashboard }  from "./pages/guard/GuardDashboard.jsx";
-
-import { VendorLayout }    from "./components/layout/VendorLayout.jsx";
-import { VendorDashboard } from "./pages/vendor/VendorDashboard.jsx";
-import { VendorTickets }   from "./pages/vendor/VendorTickets.jsx";
-import { VendorProfile }   from "./pages/vendor/VendorProfile.jsx";
-
-import { PasswordChangeFields } from "./components/shared/PasswordChangeFields.jsx";
-
+  AdminSignIn, VendorSignIn, ResidentSecretarySignIn, ForcePasswordReset,
+} from "./pages/auth/AuthScreens.jsx";
 import {
   saveSession, clearSession,
   getRole, getSocietyId, getSocietyName, getUsername, getVendorId,
@@ -59,365 +13,28 @@ import {
 } from "./utils/authSession.js";
 import { api } from "./services/api.js";
 
-// ─── Guard session helpers ────────────────────────────────────────────────────
+// ─── Portals, loaded on demand ────────────────────────────────────────────────
+// Each portal (its layout, pages and their dependencies) is its own chunk, so a
+// resident never downloads the admin wizard and the sign-in screens stay light.
+// The sign-in screens above are in the main bundle: signed-out visitors see
+// them first.
 
-const GUARD_KEY = "nexso_guard_session";
+const AdminPortal     = lazy(() => import("./portals/AdminPortal.jsx"));
+const SecretaryPortal = lazy(() => import("./portals/SecretaryPortal.jsx"));
+const ResidentPortal  = lazy(() => import("./portals/ResidentPortal.jsx"));
+const VendorPortal    = lazy(() => import("./portals/VendorPortal.jsx"));
+const GuardPortal     = lazy(() => import("./portals/GuardPortal.jsx"));
+const PublicPassPage  = lazy(() =>
+  import("./pages/public/PublicPassPage.jsx").then((m) => ({ default: m.PublicPassPage })),
+);
 
-function getGuardSession() {
-  try { return JSON.parse(localStorage.getItem(GUARD_KEY) || "null"); } catch { return null; }
-}
-function saveGuardSession(data) {
-  localStorage.setItem(GUARD_KEY, JSON.stringify(data));
-}
-function clearGuardSession() {
-  localStorage.removeItem(GUARD_KEY);
-}
-
-// ─── Guard portal (self-contained, no shared auth state) ─────────────────────
-
-function GuardPortalApp() {
-  const [session, setSession] = useState(() => getGuardSession());
-  const [error,   setError]   = useState("");
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    const handleUnauthorized = () => {
-      clearGuardSession();
-      setSession(null);
-      setError("Session expired. Please sign in again.");
-    };
-    // Guard portal re-uses the same event but only cares when we're on /guard
-    window.addEventListener("nexso:unauthorized", handleUnauthorized);
-    return () => window.removeEventListener("nexso:unauthorized", handleUnauthorized);
-  }, []);
-
-  const handleLogin = useCallback(async ({ username, password }) => {
-    setError(""); setLoading(true);
-    try {
-      const data = await api.guard.login(username, password);
-      const sess = { token: data.token, societyId: data.societyId, societyName: data.societyName, username: data.username };
-      saveGuardSession(sess);
-      // Store token so api.js can attach it for guard calls
-      localStorage.setItem("nexso_guard_token", data.token);
-      setSession(sess);
-    } catch (err) {
-      setError(
-        err.code === "invalid_credentials" ? "Incorrect username or password." :
-        err.code === "account_inactive"    ? "This account is inactive." :
-        "Login failed. Please try again.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const handleLogout = useCallback(() => {
-    clearGuardSession();
-    localStorage.removeItem("nexso_guard_token");
-    setSession(null);
-    setError("");
-  }, []);
-
-  if (!session) {
-    return <GuardLogin onLogin={handleLogin} error={error} loading={loading} />;
-  }
-
+/** Shown for the moment a portal's chunk is loading. */
+function PortalLoading() {
   return (
-    <GuardDashboard
-      societyName={session.societyName}
-      onLogout={handleLogout}
-    />
-  );
-}
-
-initializeIcons();
-
-// ─── Shared auth card wrapper ──────────────────────────────────────────────────
-
-function AuthCard({ title, subtitle, error, children }) {
-  return (
-    <ThemeProvider theme={shellTheme}>
-      <Stack verticalFill verticalAlign="center" horizontalAlign="center" styles={loginScreenStyles.outer}>
-        <Stack styles={loginScreenStyles.card} tokens={{ childrenGap: 16 }}>
-          <Text variant="xLarge" styles={loginScreenStyles.title}>{title}</Text>
-          <Text variant="small" styles={loginScreenStyles.subtitle}>{subtitle}</Text>
-          {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
-          {children}
-        </Stack>
-      </Stack>
-    </ThemeProvider>
-  );
-}
-
-// ─── LoginScreen (username + password) ───────────────────────────────────────
-
-function LoginScreen({ onLogin, error, loading, title = "Nexso", subtitle = "Sign in to continue.", footer }) {
-  const [form, setForm] = useState({ username: "", password: "" });
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onLogin(form);
-  };
-
-  return (
-    <AuthCard title={title} subtitle={subtitle} error={error}>
-      <form onSubmit={handleSubmit}>
-        <Stack tokens={{ childrenGap: 12 }}>
-          <TextField
-            label="Username"
-            value={form.username}
-            onChange={(_, v) => setForm((s) => ({ ...s, username: v || "" }))}
-            autoComplete="username"
-            required
-            disabled={loading}
-          />
-          <TextField
-            label="Password"
-            type="password"
-            value={form.password}
-            onChange={(_, v) => setForm((s) => ({ ...s, password: v || "" }))}
-            autoComplete="current-password"
-            required
-            disabled={loading}
-          />
-          {loading
-            ? <Spinner label="Signing in…" />
-            : <PrimaryButton type="submit" text="Sign in" />
-          }
-        </Stack>
-      </form>
-      {footer}
-    </AuthCard>
-  );
-}
-
-// ─── AdminLoginScreen ─────────────────────────────────────────────────────────
-
-function AdminLoginScreen({ onLogin, error, loading }) {
-  const navigate = useNavigate();
-  return (
-    <LoginScreen
-      onLogin={onLogin}
-      error={error}
-      loading={loading}
-      title="Nexso Admin"
-      subtitle="Admin portal — authorised staff only."
-      footer={
-        <div className="login-portal-links">
-          <button className="login-portal-link" type="button" onClick={() => navigate("/")}>
-            ← Resident / Secretary Login
-          </button>
-        </div>
-      }
-    />
-  );
-}
-
-// ─── VendorLoginScreen ────────────────────────────────────────────────────────
-
-function VendorLoginScreen({ onLogin, error, loading }) {
-  const navigate = useNavigate();
-  return (
-    <LoginScreen
-      onLogin={onLogin}
-      error={error}
-      loading={loading}
-      title="Vendor Portal"
-      subtitle="Sign in to manage your service tickets."
-      footer={
-        <div className="login-portal-links">
-          <button className="login-portal-link" type="button" onClick={() => navigate("/")}>
-            ← Resident / Secretary Login
-          </button>
-        </div>
-      }
-    />
-  );
-}
-
-// ─── ResidentSecretaryLogin ───────────────────────────────────────────────────
-
-function ResidentSecretaryLogin({ onLogin, onOtpLogin, onClearError, error, loading }) {
-  const [tab,     setTab]     = useState("resident"); // "resident" | "secretary"
-  const [otpStep, setOtpStep] = useState("phone");    // "phone" | "otp"
-  const [phone,   setPhone]   = useState("");
-  const [otp,     setOtp]     = useState("");
-  const [devOtp,  setDevOtp]  = useState("");
-  const [secForm, setSecForm] = useState({ username: "", password: "" });
-  const navigate              = useNavigate();
-
-  const switchTab = (t) => {
-    setTab(t);
-    if (onClearError) onClearError();
-    setOtpStep("phone");
-    setOtp("");
-    setDevOtp("");
-  };
-
-  const handlePhoneSubmit = async (e) => {
-    e.preventDefault();
-    const result = await onOtpLogin({ step: "request", phone });
-    if (result?.otp) setDevOtp(result.otp);
-    if (result) setOtpStep("otp");
-  };
-
-  const handleOtpSubmit = (e) => {
-    e.preventDefault();
-    onOtpLogin({ step: "verify", phone, otp });
-  };
-
-  const handleSecSubmit = (e) => {
-    e.preventDefault();
-    onLogin(secForm);
-  };
-
-  const subtitle = tab === "resident"
-    ? (otpStep === "phone" ? "Enter your registered WhatsApp number." : `OTP sent to ${phone}. Enter it below.`)
-    : "Sign in with your secretary credentials.";
-
-  return (
-    <AuthCard title="Nexso" subtitle={subtitle} error={error}>
-      <div className="login-tabs">
-        <button
-          type="button"
-          className={`login-tab${tab === "resident" ? " login-tab--active" : ""}`}
-          onClick={() => switchTab("resident")}
-        >
-          Resident
-        </button>
-        <button
-          type="button"
-          className={`login-tab${tab === "secretary" ? " login-tab--active" : ""}`}
-          onClick={() => switchTab("secretary")}
-        >
-          Secretary
-        </button>
-      </div>
-
-      {tab === "resident" ? (
-        otpStep === "phone" ? (
-          <form onSubmit={handlePhoneSubmit}>
-            <Stack tokens={{ childrenGap: 12 }}>
-              <TextField
-                label="WhatsApp Number"
-                placeholder="91XXXXXXXXXX"
-                value={phone}
-                onChange={(_, v) => setPhone(v || "")}
-                autoComplete="tel"
-                required
-                disabled={loading}
-              />
-              {loading
-                ? <Spinner label="Sending OTP…" />
-                : <PrimaryButton type="submit" text="Send OTP" />
-              }
-            </Stack>
-          </form>
-        ) : (
-          <form onSubmit={handleOtpSubmit}>
-            <Stack tokens={{ childrenGap: 12 }}>
-              <TextField
-                label="One-Time Password"
-                placeholder="6-digit OTP"
-                value={otp}
-                onChange={(_, v) => setOtp(v || "")}
-                autoComplete="one-time-code"
-                required
-                disabled={loading}
-                maxLength={6}
-              />
-              {devOtp && (
-                <div style={{ background: "#fef9c3", borderRadius: 6, padding: "8px 12px", fontSize: 12, color: "#92400e" }}>
-                  Dev mode — OTP: <strong>{devOtp}</strong>
-                </div>
-              )}
-              {loading ? (
-                <Spinner label="Verifying…" />
-              ) : (
-                <Stack tokens={{ childrenGap: 8 }}>
-                  <PrimaryButton type="submit" text="Verify OTP" />
-                  <DefaultButton
-                    text="Change number"
-                    onClick={() => { setOtpStep("phone"); setOtp(""); setDevOtp(""); }}
-                  />
-                </Stack>
-              )}
-            </Stack>
-          </form>
-        )
-      ) : (
-        <form onSubmit={handleSecSubmit}>
-          <Stack tokens={{ childrenGap: 12 }}>
-            <TextField
-              label="Username"
-              placeholder="e.g. BLD-ABC123"
-              value={secForm.username}
-              onChange={(_, v) => setSecForm((s) => ({ ...s, username: v || "" }))}
-              autoComplete="username"
-              required
-              disabled={loading}
-            />
-            <TextField
-              label="Password"
-              type="password"
-              value={secForm.password}
-              onChange={(_, v) => setSecForm((s) => ({ ...s, password: v || "" }))}
-              autoComplete="current-password"
-              required
-              disabled={loading}
-            />
-            {loading
-              ? <Spinner label="Signing in…" />
-              : <PrimaryButton type="submit" text="Sign in" />
-            }
-          </Stack>
-        </form>
-      )}
-
-      <div className="login-portal-links">
-        <button className="login-portal-link" type="button" onClick={() => navigate("/vendors")}>Vendor Portal</button>
-        {" · "}
-        <button className="login-portal-link" type="button" onClick={() => navigate("/guard")}>Guard Portal</button>
-      </div>
-    </AuthCard>
-  );
-}
-
-// ─── ForcePasswordReset screen ────────────────────────────────────────────────
-
-function ForceResetScreen({ onReset, error, loading }) {
-  const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirm: "" });
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (form.newPassword !== form.confirm) return;
-    onReset(form);
-  };
-
-  const mismatch = form.confirm && form.newPassword !== form.confirm;
-
-  return (
-    <AuthCard
-      title="Set Your Password"
-      subtitle="You must change your password before continuing."
-      error={error}
-    >
-      <form onSubmit={handleSubmit}>
-        <Stack tokens={{ childrenGap: 12 }}>
-          <PasswordChangeFields
-            form={form}
-            onFieldChange={(field, v) => setForm((s) => ({ ...s, [field]: v }))}
-            mismatch={mismatch}
-            loading={loading}
-            currentLabel="Current (temporary) password"
-          />
-          {loading
-            ? <Spinner label="Saving…" />
-            : <PrimaryButton type="submit" text="Set Password" disabled={Boolean(mismatch)} />
-          }
-        </Stack>
-      </form>
-    </AuthCard>
+    <div className="flex min-h-svh items-center justify-center bg-background" role="status">
+      <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
+      <span className="sr-only">Loading…</span>
+    </div>
   );
 }
 
@@ -525,8 +142,10 @@ export default function App() {
       setLoginError(
         err.code === "phone_not_registered"
           ? "This number is not registered in any society."
+          : err.code === "phone_required"
+            ? "Enter your 10-digit mobile number."
           : err.code === "invalid_or_expired_otp"
-            ? "Incorrect or expired OTP. Please try again."
+            ? "That code is wrong or has expired. Try again, or resend it."
             : err.status === 0
               ? "Could not reach the server."
               : "Login failed. Please try again.",
@@ -547,7 +166,7 @@ export default function App() {
     } catch (err) {
       setResetError(
         err.code === "current_password_wrong"
-          ? "Current password is incorrect."
+          ? "The temporary password is incorrect."
           : err.code === "password_too_short"
             ? "Password must be at least 8 characters."
             : err.status === 0
@@ -575,150 +194,60 @@ export default function App() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  if (location.pathname.startsWith("/pass/")) {
-    return (
-      <Routes>
-        <Route path="/pass/:passCode" element={<PublicPassPage />} />
-      </Routes>
-    );
-  }
-
-  if (location.pathname.startsWith("/guard")) {
-    return <GuardPortalApp />;
-  }
-
-  if (!session.authed) {
-    if (location.pathname.startsWith("/admin")) {
-      return <AdminLoginScreen onLogin={handleLogin} error={loginError} loading={loading} />;
-    }
-    if (location.pathname.startsWith("/vendor")) {
-      return <VendorLoginScreen onLogin={handleLogin} error={loginError} loading={loading} />;
-    }
-    return (
-      <ResidentSecretaryLogin
-        onLogin={handleLogin}
-        onOtpLogin={handleOtpLogin}
-        onClearError={() => setLoginError("")}
-        error={loginError}
-        loading={loading}
-      />
-    );
-  }
-
-  if (session.forcePasswordReset) {
-    return <ForceResetScreen onReset={handlePasswordReset} error={resetError} loading={loading} />;
-  }
-
-  // ── Resident portal ───────────────────────────────────────────────────────
-
-  if (session.role === "RESIDENT") {
-    // First-login gate: show only the profile setup form until complete.
-    if (session.forceProfileSetup) {
+  function renderScreen() {
+    if (location.pathname.startsWith("/pass/")) {
       return (
-        <ThemeProvider theme={shellTheme}>
-          <ResidentLayout
-            unitNumber={session.unitNumber}
-            societyName={session.societyName}
-            onLogout={handleLogout}
-          >
-            <ResidentProfile isFirstSetup onComplete={handleProfileComplete} />
-          </ResidentLayout>
-        </ThemeProvider>
+        <Routes>
+          <Route path="/pass/:passCode" element={<PublicPassPage />} />
+        </Routes>
       );
     }
 
-    return (
-      <ThemeProvider theme={shellTheme}>
-        <ResidentLayout
-          unitNumber={session.unitNumber}
-          societyName={session.societyName}
-          onLogout={handleLogout}
-        >
-          <Routes>
-            <Route path="/"                          element={<Navigate to="/resident" replace />} />
-            <Route path="/resident"                  element={<ResidentDashboard unitNumber={session.unitNumber} societyName={session.societyName} residentName={session.residentName} />} />
-            <Route path="/resident/billing"          element={<ResidentBilling />} />
-            <Route path="/resident/announcements"    element={<ResidentAnnouncements />} />
-            <Route path="/resident/visitor-passes"   element={<ResidentVisitorPasses />} />
-            <Route path="/resident/complaints"       element={<ResidentComplaints />} />
-            <Route path="/resident/events"           element={<ResidentEvents />} />
-            <Route path="/resident/polls"            element={<ResidentPolls />} />
-            <Route path="/resident/profile"          element={<ResidentProfile onComplete={handleProfileComplete} />} />
-            <Route path="*"                          element={<Navigate to="/resident" replace />} />
-          </Routes>
-        </ResidentLayout>
-      </ThemeProvider>
-    );
+    if (location.pathname.startsWith("/guard")) {
+      return <GuardPortal />;
+    }
+
+    if (!session.authed) {
+      if (location.pathname.startsWith("/admin")) {
+        return <AdminSignIn onLogin={handleLogin} error={loginError} loading={loading} />;
+      }
+      if (location.pathname.startsWith("/vendor")) {
+        return <VendorSignIn onLogin={handleLogin} error={loginError} loading={loading} />;
+      }
+      return (
+        <ResidentSecretarySignIn
+          onLogin={handleLogin}
+          onOtpLogin={handleOtpLogin}
+          onClearError={() => setLoginError("")}
+          error={loginError}
+          loading={loading}
+        />
+      );
+    }
+
+    if (session.forcePasswordReset) {
+      return (
+        <ForcePasswordReset
+          role={session.role}
+          onReset={handlePasswordReset}
+          onSignOut={handleLogout}
+          error={resetError}
+          loading={loading}
+        />
+      );
+    }
+
+    switch (session.role) {
+      case "RESIDENT":
+        return <ResidentPortal session={session} onLogout={handleLogout} onProfileComplete={handleProfileComplete} />;
+      case "SOCIETY_ADMIN":
+        return <SecretaryPortal session={session} onLogout={handleLogout} />;
+      case "VENDOR":
+        return <VendorPortal session={session} onLogout={handleLogout} />;
+      default:
+        return <AdminPortal session={session} onLogout={handleLogout} />;
+    }
   }
 
-  // ── Secretary portal ──────────────────────────────────────────────────────
-
-  if (session.role === "SOCIETY_ADMIN") {
-    return (
-      <ThemeProvider theme={shellTheme}>
-        <SecretaryLayout
-          societyName={session.societyName}
-          onLogout={handleLogout}
-        >
-          <Routes>
-            <Route path="/"                           element={<Navigate to="/secretary" replace />} />
-            <Route path="/secretary"                  element={<SecretaryDashboard societyId={session.societyId} societyName={session.societyName} />} />
-            <Route path="/secretary/residents"        element={<SecretaryResidents societyId={session.societyId} />} />
-            <Route path="/secretary/tickets"          element={<SecretaryTickets />} />
-            <Route path="/secretary/announcements"    element={<SecretaryAnnouncements />} />
-            <Route path="/secretary/events"           element={<SecretaryEvents />} />
-            <Route path="/secretary/polls"            element={<SecretaryPolls />} />
-            <Route path="/secretary/broadcast"        element={<SecretaryBroadcast />} />
-            <Route path="/secretary/expenses"         element={<SecretaryExpenses />} />
-            <Route path="/secretary/maintenance"      element={<SecretaryMaintenance />} />
-            <Route path="/secretary/profile"          element={<SecretaryProfile onLogout={handleLogout} />} />
-            <Route path="*"                           element={<Navigate to="/secretary" replace />} />
-          </Routes>
-        </SecretaryLayout>
-      </ThemeProvider>
-    );
-  }
-
-  // ── Vendor portal ─────────────────────────────────────────────────────────
-
-  if (session.role === "VENDOR") {
-    const vendorDisplayName = session.username;
-    return (
-      <ThemeProvider theme={shellTheme}>
-        <VendorLayout
-          vendorName={vendorDisplayName}
-          onLogout={handleLogout}
-        >
-          <Routes>
-            <Route path="/"               element={<Navigate to="/vendor" replace />} />
-            <Route path="/vendor"         element={<VendorDashboard vendorName={vendorDisplayName} />} />
-            <Route path="/vendor/tickets" element={<VendorTickets />} />
-            <Route path="/vendor/profile" element={<VendorProfile onLogout={handleLogout} />} />
-            <Route path="*"               element={<Navigate to="/vendor" replace />} />
-          </Routes>
-        </VendorLayout>
-      </ThemeProvider>
-    );
-  }
-
-  // ── Nexso Admin portal (existing UI) ─────────────────────────────────────
-
-  return (
-    <ThemeProvider theme={shellTheme}>
-      <Layout navLinks={navLinks} onLogout={handleLogout}>
-        <Routes>
-          <Route path="/"               element={<Dashboard />} />
-          <Route path="/onboarding"     element={<OnboardingPage />} />
-          <Route path="/onboarding/new" element={<OnboardingNewPage />} />
-          <Route path="/onboarding/:id" element={<SocietyDetailPage />} />
-          <Route path="/users"          element={<UsersPage />} />
-          <Route path="/complaints"     element={<ComplaintsPage />} />
-          <Route path="/vendors"        element={<VendorsPage />} />
-          <Route path="/payments"       element={<PaymentsPage />} />
-          <Route path="/maintenance"    element={<MaintenancePage />} />
-          <Route path="*"               element={<Navigate to="/" replace />} />
-        </Routes>
-      </Layout>
-    </ThemeProvider>
-  );
+  return <Suspense fallback={<PortalLoading />}>{renderScreen()}</Suspense>;
 }

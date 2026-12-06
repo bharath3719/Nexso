@@ -5,42 +5,42 @@
  * state so each layout only has to drop in <GuideLauncher role="…" />.
  *
  * The drawer itself is loaded lazily — the guide content is sizeable and most
- * sessions never open it.
+ * sessions never open it. Once opened it stays mounted, so the dialog can play
+ * its exit animation and reopens on the section the reader left.
  */
 
 import React from "react";
-import "../../styles/Guide.css";
+import { CircleHelp } from "lucide-react";
 
 const GuideDrawer = React.lazy(() =>
   import("./GuideDrawer.jsx").then((m) => ({ default: m.GuideDrawer })),
 );
 
-export function GuideLauncher({ role }) {
-  const [open, setOpen] = React.useState(false);
+// Every portal passes AppShell's TOPBAR_BUTTON_CLASS so the launcher matches
+// its top bar. The label collapses to the icon on phones.
+export function GuideLauncher({ role, className }) {
+  const [open,    setOpen]    = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
+  const buttonRef = React.useRef(null);
 
   return (
     <>
       <button
-        className="guide-launch"
-        onClick={() => setOpen(true)}
+        ref={buttonRef}
+        type="button"
+        className={className}
+        onClick={() => { setMounted(true); setOpen(true); }}
         title="How this portal works"
         aria-label="Open the guide"
+        aria-haspopup="dialog"
       >
-        <svg
-          width="16" height="16" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-        <span className="guide-launch__label">Guide</span>
+        <CircleHelp size={16} aria-hidden="true" />
+        <span className="max-sm:sr-only">Guide</span>
       </button>
 
-      {open && (
+      {mounted && (
         <React.Suspense fallback={null}>
-          <GuideDrawer role={role} onClose={() => setOpen(false)} />
+          <GuideDrawer role={role} open={open} onOpenChange={setOpen} returnFocusRef={buttonRef} />
         </React.Suspense>
       )}
     </>

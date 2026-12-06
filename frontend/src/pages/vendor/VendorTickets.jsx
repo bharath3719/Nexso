@@ -1,361 +1,339 @@
 /**
  * VendorTickets.jsx
  * ──────────────────
- * Full ticket list for the vendor portal.
- * - Filter by status
- * - Click any row to open a detail slide-in panel
- * - Panel shows: ticket info, society, unit/floor, resident WhatsApp (tap-to-chat)
- * - Status action buttons: "Start Work" (ASSIGNED→IN_PROGRESS), "Mark Resolved" (IN_PROGRESS→RESOLVED)
+ * Every ticket assigned to this vendor. Filter by status (kept in `?status=`,
+ * so the dashboard tiles and the top-bar bell can link straight to a filter),
+ * search the loaded page, and either act from the row or open the side panel
+ * (VendorTicketSheet) for the address, the resident's contact and the action.
  */
 
-import React, { useEffect, useState, useCallback, useRef } from "react";
-import { Dropdown, Spinner, Text } from "@fluentui/react";
+import * as React from "react";
 import { useSearchParams } from "react-router-dom";
-import { PageHeader } from "../../components/shared/PageHeader.jsx";
-import { StatusBadge, STATUS_COLORS, PRIORITY_COLORS, TicketTableHeader } from "../../components/tickets/TicketShared.jsx";
-import { ErrorBanner, getErrMsg } from "../../components/shared/ErrorBanner.jsx";
-import { api } from "../../services/api.js";
-import "../../styles/VendorLayout.css";
+import { Inbox, RefreshCw, Search, SearchX } from "lucide-react";
+import { cn } from "cn";
 
-// ── Options ───────────────────────────────────────────────────────────────────
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/blocks/EmptyState";
+import { PageHeader } from "@/components/blocks/PageHeader";
+import { TicketStatusBadge } from "@/components/blocks/TicketStatusBadge";
+import { TicketRowButton, TicketTitle, ticketAge } from "@/components/blocks/TicketTitle";
+import { ErrorBanner, getErrMsg } from "@/components/shared/ErrorBanner";
+import { api } from "@/services/api";
+import { formatDateShort } from "@/utils/formatDate";
+import { NEXT_STEP, NextStepButton, VendorTicketSheet, ticketLocation, useAdvanceTicket } from "./VendorTicketSheet.jsx";
 
-const STATUS_OPTIONS = [
-  { key: "ALL",         text: "All Statuses"  },
-  { key: "ASSIGNED",    text: "Assigned (New)" },
-  { key: "IN_PROGRESS", text: "In Progress"   },
-  { key: "RESOLVED",    text: "Resolved"      },
-  { key: "CLOSED",      text: "Closed"        },
+const LIMIT = 200;
+
+// A vendor never sees OPEN: a ticket reaches them at ASSIGNED.
+// `stat` is the matching key in GET /api/vendor-portal/stats.
+const FILTERS = [
+  { value: "ALL",         label: "All",         stat: "total" },
+  { value: "ASSIGNED",    label: "Assigned",    stat: "assigned" },
+  { value: "IN_PROGRESS", label: "In progress", stat: "inProgress" },
+  { value: "RESOLVED",    label: "Resolved",    stat: "resolved" },
+  { value: "CLOSED",      label: "Closed",      stat: "closed" },
 ];
 
-// ── Detail panel ──────────────────────────────────────────────────────────────
+const EMPTY = {
+  ALL:         ["No tickets yet",        "When a society assigns you a job, it will show up here."],
+  ASSIGNED:    ["No new jobs",           "Nothing is waiting for you to start."],
+  IN_PROGRESS: ["Nothing in progress",   "Jobs you've started show up here until you mark them resolved."],
+  RESOLVED:    ["No resolved tickets",   "Jobs you mark resolved wait here until they're signed off."],
+  CLOSED:      ["No closed tickets",     "Signed-off jobs end up here."],
+};
 
-function DetailRow({ label, children }) {
+const SEARCH_FIELDS = ["ticket_id", "category", "description", "society_name", "resident_name", "tower_name", "unit_number", "resident_apartment"];
+
+function matches(t, q) {
+  return SEARCH_FIELDS.some((f) => String(t[f] ?? "").toLowerCase().includes(q));
+}
+
+// ── Pieces ──────────────────────────────────────────────────────────────────
+
+function Age({ t, className }) {
   return (
-    <div className="vnd-detail-row">
-      <span className="vnd-detail-label">{label}</span>
-      <span className="vnd-detail-value">{children}</span>
+    <span title={formatDateShort(t.created_at)} className={cn("text-muted-foreground tabular-nums", className)}>
+      {ticketAge(t.created_at)}
+    </span>
+  );
+}
+
+function Where({ t }) {
+  const loc = ticketLocation(t, { withFloor: false });
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-sm text-foreground/80">{t.society_name || "—"}</p>
+      {loc && <p className="truncate text-xs text-muted-foreground">{loc}</p>}
     </div>
   );
 }
 
-function TicketDetailPanel({ ticket, onClose, onStatusUpdated }) {
-  const [updating, setUpdating] = useState(false);
-  const [error,    setError]    = useState("");
-
-  const nextAction = {
-    ASSIGNED:    { label: "▶  Start Work",    className: "vnd-btn--primary" },
-    IN_PROGRESS: { label: "✓  Mark Resolved", className: "vnd-btn--success" },
-  }[ticket.status];
-
-  async function handleAction() {
-    setUpdating(true);
-    setError("");
-    try {
-      const data = await api.vendorPortal.updateStatus(ticket.id);
-      onStatusUpdated(data.ticket);
-    } catch (err) {
-      setError(getErrMsg(err, "Failed to update ticket status."));
-    } finally {
-      setUpdating(false);
-    }
-  }
-
-  // Build location string
-  const location = [ticket.tower_name, ticket.floor_number != null ? `Floor ${ticket.floor_number}` : null, ticket.unit_number]
-    .filter(Boolean)
-    .join(" · ");
-  const locationFallback = ticket.resident_apartment || "—";
-
-  // WhatsApp link
-  const wa = ticket.resident_whatsapp
-    ? ticket.resident_whatsapp.replace(/\D/g, "")
-    : null;
-
+function ListSkeleton() {
   return (
-    <div className="vnd-panel-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="vnd-panel">
-        {/* Header */}
-        <div className="vnd-panel-header">
-          <div>
-            <Text styles={{ root: { fontSize: 16, fontWeight: 700, color: "#1e293b" } }}>
-              {ticket.ticket_id || `#${ticket.id}`}
-            </Text>
-            <div style={{ marginTop: 4 }}>
-              <StatusBadge status={ticket.status} />
-            </div>
+    <div className="divide-y">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-6 py-4">
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-72 max-w-full" />
           </div>
-          <button
-            onClick={onClose}
-            className="vnd-btn vnd-btn--ghost"
-            style={{ padding: "6px 10px" }}
-          >
-            ✕
-          </button>
+          <Skeleton className="hidden h-4 w-28 @xl/tickets:block" />
+          <Skeleton className="h-5 w-20 rounded-full" />
         </div>
-
-        {/* Body */}
-        <div className="vnd-panel-body">
-          {/* Ticket info */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <DetailRow label="Category">{ticket.category}</DetailRow>
-            <DetailRow label="Priority">
-              <span style={{ color: PRIORITY_COLORS[ticket.priority] || PRIORITY_COLORS.NORMAL, fontWeight: 600 }}>
-                {ticket.priority}
-              </span>
-            </DetailRow>
-          </div>
-
-          {ticket.description && (
-            <DetailRow label="Description">
-              <span style={{ lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{ticket.description}</span>
-            </DetailRow>
-          )}
-
-          <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: "4px 0" }} />
-
-          {/* Location */}
-          <DetailRow label="Society">{ticket.society_name || "—"}</DetailRow>
-
-          <DetailRow label="Unit / Location">
-            {location || locationFallback}
-          </DetailRow>
-
-          <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: "4px 0" }} />
-
-          {/* Resident contact */}
-          {ticket.resident_name && (
-            <DetailRow label="Resident Name">{ticket.resident_name}</DetailRow>
-          )}
-
-          <DetailRow label="WhatsApp Number">
-            {wa ? (
-              <a
-                href={`https://wa.me/${wa}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="vnd-wa-link"
-              >
-                {/* WhatsApp icon */}
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                </svg>
-                {ticket.resident_whatsapp}
-              </a>
-            ) : (
-              <span style={{ color: "#94a3b8" }}>—</span>
-            )}
-          </DetailRow>
-
-          {/* Date */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <DetailRow label="Created">
-              {new Date(ticket.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-            </DetailRow>
-            <DetailRow label="Last Updated">
-              {new Date(ticket.updated_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-            </DetailRow>
-          </div>
-
-          <ErrorBanner message={error} />
-        </div>
-
-        {/* Footer with action */}
-        <div className="vnd-panel-footer">
-          {nextAction ? (
-            <button
-              className={`vnd-btn ${nextAction.className}`}
-              style={{ width: "100%", justifyContent: "center", padding: "10px 0" }}
-              onClick={handleAction}
-              disabled={updating}
-            >
-              {updating ? "Updating…" : nextAction.label}
-            </button>
-          ) : (
-            <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13 }}>
-              {ticket.status === "RESOLVED" ? "✓ Ticket resolved — no further action needed." : "No actions available."}
-            </div>
-          )}
-        </div>
-      </aside>
+      ))}
     </div>
   );
 }
 
-// ── Main component ─────────────────────────────────────────────────────────────
+// The action button sits above the row's stretched open-button (z-10).
+function RowAction({ t, pendingId, onAdvance }) {
+  return (
+    <NextStepButton
+      t={t}
+      size="sm"
+      pending={pendingId === t.id}
+      onClick={() => onAdvance(t)}
+      className="relative z-20"
+    />
+  );
+}
+
+function TicketsTable({ tickets, onOpen, pendingId, onAdvance }) {
+  return (
+    <Table className="table-fixed">
+      <TableHeader>
+        <TableRow className="bg-muted/50 hover:bg-muted/50">
+          <TableHead className="w-[40%] pl-6 text-xs font-medium text-muted-foreground">Ticket</TableHead>
+          <TableHead className="text-xs font-medium text-muted-foreground">Where</TableHead>
+          <TableHead className="w-32 text-xs font-medium text-muted-foreground">Status</TableHead>
+          <TableHead className="hidden w-28 text-xs font-medium text-muted-foreground @3xl/tickets:table-cell">Raised</TableHead>
+          <TableHead className="w-44 pr-6 text-right text-xs font-medium text-muted-foreground">
+            <span className="sr-only">Next step</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {tickets.map((t) => (
+          <TableRow key={t.id} className="relative">
+            <TableCell className="py-3 pl-6">
+              <TicketRowButton t={t} onOpen={onOpen} />
+              <TicketTitle t={t} />
+            </TableCell>
+            <TableCell><Where t={t} /></TableCell>
+            <TableCell><TicketStatusBadge status={t.status} /></TableCell>
+            <TableCell className="hidden text-xs @3xl/tickets:table-cell"><Age t={t} /></TableCell>
+            <TableCell className="pr-6 text-right">
+              <RowAction t={t} pendingId={pendingId} onAdvance={onAdvance} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function TicketsList({ tickets, onOpen, pendingId, onAdvance }) {
+  return (
+    <ul className="divide-y">
+      {tickets.map((t) => (
+        <li key={t.id} className="relative px-5 py-3.5 transition-colors hover:bg-muted/50">
+          <TicketRowButton t={t} onOpen={onOpen} />
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <TicketTitle t={t} />
+              <p className="mt-1 truncate text-xs text-muted-foreground">
+                {[t.society_name, ticketLocation(t, { withFloor: false })].filter(Boolean).join(" · ") || "—"}
+                {" · "}
+                <Age t={t} className="text-xs" />
+              </p>
+            </div>
+            <TicketStatusBadge status={t.status} />
+          </div>
+          {NEXT_STEP[t.status] && (
+            <div className="mt-3">
+              <RowAction t={t} pendingId={pendingId} onAdvance={onAdvance} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function VendorTickets() {
-  const [searchParams] = useSearchParams();
-  const initialStatus = searchParams.get("status") || "ALL";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const param = searchParams.get("status");
+  const status = FILTERS.some((f) => f.value === param) ? param : "ALL";
+  const setStatus = (value) =>
+    setSearchParams(value === "ALL" ? {} : { status: value }, { replace: true });
 
-  const [tickets,  setTickets]  = useState([]);
-  const [status,   setStatus]   = useState(initialStatus);
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState("");
-  const [selected, setSelected] = useState(null); // ticket shown in detail panel
+  const [query,   setQuery]   = React.useState("");
+  const [tickets, setTickets] = React.useState([]);
+  const [stats,   setStats]   = React.useState(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error,   setError]   = React.useState("");
 
-  // Keep the initial status from the URL query param
-  const didInit = useRef(false);
-  useEffect(() => {
-    if (!didInit.current) {
-      didInit.current = true;
-      setStatus(initialStatus);
-    }
-  }, [initialStatus]);
+  const { advance, pendingId, confirmDialog } = useAdvanceTicket();
+  const [selected,    setSelected]    = React.useState(null);
+  const [sheetOpen,   setSheetOpen]   = React.useState(false);
+  const [sheetError,  setSheetError]  = React.useState("");
 
-  const load = useCallback(async (s) => {
-    setLoading(true);
+  // Switching tabs quickly can resolve requests out of order; only the latest
+  // one may write state.
+  const requestId = React.useRef(0);
+
+  // `silent` refreshes in place (after an action) instead of skeletoning.
+  const load = React.useCallback(async (s, { silent = false } = {}) => {
+    const id = ++requestId.current;
+    if (!silent) setLoading(true);
     setError("");
     try {
-      const params = { limit: 200 };
-      if (s && s !== "ALL") params.status = s;
-      const data = await api.vendorPortal.tickets(params);
+      const params = { limit: LIMIT };
+      if (s !== "ALL") params.status = s;
+      const [data, counts] = await Promise.all([
+        api.vendorPortal.tickets(params),
+        api.vendorPortal.stats().catch(() => null), // only feeds the tab counts
+      ]);
+      if (id !== requestId.current) return;
       setTickets(data.tickets || []);
+      if (counts) setStats(counts);
     } catch (err) {
-      setError(getErrMsg(err, "Failed to load tickets."));
+      if (id === requestId.current) setError(getErrMsg(err, "Failed to load tickets."));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(status); }, [load, status]);
+  React.useEffect(() => { load(status); }, [load, status]);
 
-  // When vendor updates status in the panel, patch the ticket in the list
-  function handleStatusUpdated(updatedTicket) {
-    setTickets((prev) =>
-      prev.map((t) =>
-        t.id === updatedTicket.id ? { ...t, status: updatedTicket.status, updated_at: updatedTicket.updated_at } : t,
-      ),
-    );
-    // Also update the selected panel ticket
-    setSelected((prev) => prev ? { ...prev, status: updatedTicket.status, updated_at: updatedTicket.updated_at } : prev);
-    // Reload to get fresh sort order after a moment
-    setTimeout(() => load(status), 600);
+  const openTicket = (t) => { setSelected(t); setSheetError(""); setSheetOpen(true); };
+
+  async function handleAdvance(t, { fromSheet = false } = {}) {
+    if (fromSheet) setSheetError(""); else setError("");
+    const res = await advance(t);
+    if (res.error) {
+      if (fromSheet) setSheetError(res.error);
+      else setError(`${t.ticket_id || `#${t.id}`}: ${res.error}`);
+    }
+    if (res.ticket) {
+      const patch = (x) => (x.id === res.ticket.id ? { ...x, status: res.ticket.status, updated_at: res.ticket.updated_at } : x);
+      setTickets((prev) => prev.map(patch));
+      setSelected((prev) => (prev ? patch(prev) : prev));
+      load(status, { silent: true });
+    }
   }
 
-  const counts = tickets.reduce((acc, t) => {
-    acc[t.status] = (acc[t.status] || 0) + 1;
-    return acc;
-  }, {});
+  const q = query.trim().toLowerCase();
+  const visible = React.useMemo(() => (q ? tickets.filter((t) => matches(t, q)) : tickets), [tickets, q]);
+
+  let summary = "";
+  if (!loading) {
+    if (q) summary = `${visible.length} of ${tickets.length} tickets match`;
+    else if (tickets.length === LIMIT) summary = `Showing the first ${LIMIT} tickets`;
+    else summary = `${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`;
+  }
+
+  let body;
+  if (loading) {
+    body = <ListSkeleton />;
+  } else if (tickets.length === 0) {
+    const [title, text] = EMPTY[status];
+    body = <EmptyState icon={Inbox} title={title}>{text}</EmptyState>;
+  } else if (visible.length === 0) {
+    body = (
+      <EmptyState icon={SearchX} title={`Nothing matches “${query.trim()}”`}>
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setQuery("")}>Clear search</Button>
+      </EmptyState>
+    );
+  } else {
+    const props = { tickets: visible, onOpen: openTicket, pendingId, onAdvance: handleAdvance };
+    body = (
+      <>
+        <div className="hidden @xl/tickets:block"><TicketsTable {...props} /></div>
+        <div className="@xl/tickets:hidden"><TicketsList {...props} /></div>
+      </>
+    );
+  }
 
   return (
-    <div className="vnd-page">
+    <div className="@container/page mx-auto flex w-full max-w-7xl flex-col gap-6">
       <PageHeader
-        title="My Tickets"
-        subtitle="Tickets assigned to you — start work or mark them resolved"
+        title="My tickets"
+        description="Jobs assigned to you. Press Start work when you begin and Mark resolved when it's done. The resident gets a WhatsApp at each step."
+        actions={
+          <Button variant="outline" size="sm" onClick={() => load(status)} disabled={loading}>
+            <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
+            Refresh
+          </Button>
+        }
       />
-
-      {/* Status filter chips + dropdown */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        {STATUS_OPTIONS.map((opt) => {
-          const active = status === opt.key;
-          const cnt = opt.key === "ALL" ? tickets.length : (counts[opt.key] || 0);
-          const c = STATUS_COLORS[opt.key] || { bg: "#f8fafc", color: "#64748b" };
-          return (
-            <button
-              key={opt.key}
-              onClick={() => setStatus(opt.key)}
-              style={{
-                padding: "6px 14px", borderRadius: 20, border: "1px solid",
-                borderColor: active ? c.color : "#e2e8f0",
-                background:  active ? c.bg    : "#fff",
-                color:       active ? c.color : "#64748b",
-                fontSize: 13, fontWeight: active ? 600 : 400,
-                cursor: "pointer", transition: "all 120ms",
-                display: "flex", alignItems: "center", gap: 6,
-              }}
-            >
-              {opt.text}
-              {cnt > 0 && (
-                <span style={{
-                  background: active ? c.color : "#e2e8f0",
-                  color:      active ? "#fff"  : "#64748b",
-                  borderRadius: 10, padding: "0 6px", fontSize: 11, fontWeight: 700,
-                }}>
-                  {cnt}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
 
       <ErrorBanner message={error} onRetry={() => load(status)} />
 
-      <div className="vnd-card">
-        {loading ? (
-          <div style={{ padding: 48, textAlign: "center" }}><Spinner label="Loading tickets…" /></div>
-        ) : tickets.length === 0 ? (
-          <div style={{ padding: "48px 20px", textAlign: "center", color: "#94a3b8", fontSize: 14 }}>
-            {status === "ALL" ? "No tickets assigned to you yet." : `No ${status.replace(/_/g," ").toLowerCase()} tickets.`}
-          </div>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <TicketTableHeader columns={["Ticket ID", "Category", "Society", "Unit / Apt", "Status", "Priority", "Date", ""]} />
-            <tbody>
-              {tickets.map((t, i) => {
-                const loc = [t.tower_name, t.unit_number].filter(Boolean).join(" · ") || t.resident_apartment || "—";
-                const pc  = PRIORITY_COLORS[t.priority] || PRIORITY_COLORS.NORMAL;
-                const nextAction = { ASSIGNED: "Start Work", IN_PROGRESS: "Mark Resolved" }[t.status];
-
-                return (
-                  <tr
-                    key={t.id}
-                    onClick={() => setSelected(t)}
-                    style={{
-                      borderBottom: "1px solid #f1f5f9",
-                      background: i % 2 === 0 ? "#fff" : "#fafafa",
-                      cursor: "pointer",
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = "#f0f9ff"}
-                    onMouseLeave={(e) => e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#fafafa"}
-                  >
-                    <td style={{ padding: "11px 16px", fontSize: 13, fontWeight: 600, color: "#1e293b" }}>
-                      {t.ticket_id || `#${t.id}`}
-                    </td>
-                    <td style={{ padding: "11px 16px", fontSize: 13, color: "#475569" }}>{t.category}</td>
-                    <td style={{ padding: "11px 16px", fontSize: 13, color: "#475569" }}>{t.society_name || "—"}</td>
-                    <td style={{ padding: "11px 16px", fontSize: 13, color: "#475569" }}>{loc}</td>
-                    <td style={{ padding: "11px 16px" }}><StatusBadge status={t.status} /></td>
-                    <td style={{ padding: "11px 16px", fontSize: 12, fontWeight: 600, color: pc }}>{t.priority}</td>
-                    <td style={{ padding: "11px 16px", fontSize: 12, color: "#94a3b8" }}>
-                      {new Date(t.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}
-                    </td>
-                    <td style={{ padding: "11px 16px" }}>
-                      {nextAction && (
-                        <button
-                          className={`vnd-btn ${t.status === "ASSIGNED" ? "vnd-btn--primary" : "vnd-btn--success"}`}
-                          style={{ padding: "5px 12px", fontSize: 12 }}
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            try {
-                              const data = await api.vendorPortal.updateStatus(t.id);
-                              handleStatusUpdated(data.ticket);
-                            } catch {
-                              // show error in panel if open, else alert
-                              alert("Failed to update status — please try again.");
-                            }
-                          }}
-                        >
-                          {nextAction}
-                        </button>
+      <Card className="gap-0 overflow-hidden py-0">
+        <div className="flex flex-col gap-3 border-b p-4 @3xl/page:flex-row @3xl/page:items-center @3xl/page:justify-between">
+          <Tabs value={status} onValueChange={setStatus} className="min-w-0">
+            {/* scrolls sideways on phones instead of wrapping */}
+            <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <TabsList aria-label="Filter by status">
+                {FILTERS.map((f) => {
+                  const n = stats?.[f.stat];
+                  return (
+                    <TabsTrigger
+                      key={f.value}
+                      value={f.value}
+                      aria-label={n > 0 ? `${f.label}, ${n}` : undefined}
+                      className="group/trigger px-3"
+                    >
+                      {f.label}
+                      {n > 0 && (
+                        <span className="rounded-full bg-foreground/8 px-1.5 text-[11px] font-semibold text-muted-foreground tabular-nums group-data-[state=active]/trigger:bg-brand-navy group-data-[state=active]/trigger:text-white">
+                          {n}
+                        </span>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                    </TabsTrigger>
+                  );
+                })}
+              </TabsList>
+            </div>
+          </Tabs>
 
-      {/* Detail panel */}
-      {selected && (
-        <TicketDetailPanel
-          ticket={selected}
-          onClose={() => setSelected(null)}
-          onStatusUpdated={handleStatusUpdated}
-        />
-      )}
+          <div className="relative @3xl/page:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search tickets, societies, residents"
+              aria-label="Search tickets"
+              className="pl-8"
+            />
+          </div>
+        </div>
+
+        <CardContent className="@container/tickets px-0">{body}</CardContent>
+
+        {summary && (
+          <div className="border-t px-6 py-3 text-xs text-muted-foreground" aria-live="polite">{summary}</div>
+        )}
+      </Card>
+
+      <VendorTicketSheet
+        ticket={selected}
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        pending={pendingId != null && pendingId === selected?.id}
+        error={sheetError}
+        onAdvance={(t) => handleAdvance(t, { fromSheet: true })}
+      />
+      {confirmDialog}
     </div>
   );
 }

@@ -11,6 +11,7 @@
  *   PATCH /api/resident/visitor-passes/:id/revoke  — revoke a pass
  *   GET  /api/resident/maintenance/dues            — list own dues
  *   GET  /api/resident/maintenance/invoice/:dueId/pdf — download bill PDF
+ *   GET  /api/resident/polls/:id/results           — final tally of a closed poll
  */
 
 import express from "express";
@@ -434,6 +435,46 @@ router.get("/polls", async (req, res) => {
     return res.json({ polls: result?.rows || [] });
   } catch (err) {
     console.error("Resident list polls error:", err);
+    return res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// ── GET /api/resident/polls/:id/results ──────────────────────────────────────
+// Final tally, once the poll has closed. While it is open residents only see
+// their own vote; the running count is for the secretary (secretary.js).
+
+router.get("/polls/:id/results", async (req, res) => {
+  try {
+    const { societyId } = req.user;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "invalid_id" });
+
+    const pollRes = await dbQuery(
+      `SELECT id, options, closes_at FROM polls WHERE id = $1 AND society_id = $2`,
+      [id, societyId],
+    );
+    if (!pollRes?.rows?.length) return res.status(404).json({ error: "poll_not_found" });
+    const poll = pollRes.rows[0];
+
+    // A poll with no closing date stays open for good, so it never has results here.
+    if (!poll.closes_at || new Date(poll.closes_at) > new Date()) {
+      return res.status(403).json({ error: "poll_still_open" });
+    }
+
+    const votesRes = await dbQuery(
+      `SELECT option_index, COUNT(*) AS count
+       FROM poll_votes WHERE poll_id = $1
+       GROUP BY option_index`,
+      [id],
+    );
+    const voteMap = {};
+    for (const row of votesRes?.rows || []) voteMap[row.option_index] = Number(row.count);
+    const options = (poll.options || []).map((label, index) => ({
+      label, index, votes: voteMap[index] || 0,
+    }));
+    return res.json({ options });
+  } catch (err) {
+    console.error("Resident poll results error:", err);
     return res.status(500).json({ error: "internal_error" });
   }
 });
